@@ -54,12 +54,8 @@ test('the end mark sits on a block that can carry one, of a message that says so
   cachePayload(plain); assert.deepEqual(marks(plain), ['0.1', '1.0']);
 });
 test('a request with no view, or no request, is left as it is', () => {
-  for (const payload of [undefined, 'x', { messages: 'x' }, { system: 'You are Ada.', messages: [{ role: 'user', content: [text('hi', { cache_control: HOUR })] }, null, { role: 'user', content: 'x' }] }]) {
+  for (const payload of [undefined, 'x', { messages: 'x' }, { system: 'You are Ada.', messages: [{ role: 'user', content: [text('hi', { cache_control: HOUR })] }, { role: 'user', content: 'x' }] }, { messages: [{ role: 'user', content: view(8) }, null] }]) {
     const before = structuredClone(payload);
     assert.deepEqual(cachePayload(payload), before);
   }
-  const odd = { messages: [{ role: 'user', content: view(8) }, null] };
-  cachePayload(odd); assert.deepEqual(marks({ messages: [odd.messages[0]!] }), ['0.1']);
-  const count = { messages: [{ role: 'user', content: view(8) }, { role: 'user', content: 3 }] };
-  cachePayload(count); assert.deepEqual(marks({ messages: [count.messages[0] as Payload['messages'][0]] }), ['0.1']);
 });

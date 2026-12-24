@@ -13,6 +13,7 @@ const measured = (memory: Memory<never> | Memory<'user' | 'talk' | 'tool' | 'ech
 
 for (const merges of HOW) test(`merges ${merges}: the view merges in batches from its budget down to half, and between them only grows at its end`, async t => {
   const memory = open(t, hostOf(scratch(t), () => 'x'.repeat(300), { budget: 6000, merges }));
+  assert.equal(memory.status.viewBytes, measured(memory), 'of an empty view too');
   let batches = 0, before: number[][] = [];
   for (let i = 0; i < 120; i++) {
     memory.append({ kind: 'user', text: long(i) }); await memory.idle();
@@ -165,7 +166,7 @@ test('a turn goes on without a line that failed, and the line comes once the mod
   for (let i = 0; i < 12; i++) memory.append({ kind: 'user', text: long(i) });
   const { view, missing } = await memory.turn();
   assert.equal(missing, 12); assert.match(view.join(''), /^11\+1\|\(not summarized yet: zoom it\)$/m);
-  assert.deepEqual([memory.status.failing, memory.status.error, memory.status.retryAt], [8, 'overloaded', new Date(10_000)]);
+  assert.deepEqual([memory.status.failing, memory.status.error, memory.status.retryAt], [12, 'overloaded', new Date(10_000)]);
   down = false; mock.timers.tick(10_000);
   await memory.idle();
   assert.deepEqual([(await memory.turn()).missing, memory.status.failing, memory.status.error, memory.status.retryAt], [0, 0, undefined, undefined]);
@@ -204,11 +205,11 @@ test('a host that fails at the news of a change loses no message and logs none t
 });
 
 test('a view that cannot be saved only warns', async t => {
-  const directory = scratch(t), warnings: string[] = []; mkdirSync(join(directory, 'view.json', 'in the way'), { recursive: true });
-  const memory = open(t, hostOf(directory, () => 'x'.repeat(300), { budget: 3000, warn: text => warnings.push(text) }));
+  const directory = scratch(t), said = t.mock.method(console, 'error', () => {}); mkdirSync(join(directory, 'view.json', 'in the way'), { recursive: true });
+  const memory = open(t, hostOf(directory, () => 'x'.repeat(300), { budget: 3000, warn: undefined }));
   for (let i = 0; i < 16; i++) memory.append({ kind: 'user', text: long(i) });
   await memory.idle();
-  assert.equal(memory.entries.length, 16); assert.match(warnings.join('\n'), /Could not save the view/);
+  assert.equal(memory.entries.length, 16); assert.match(said.mock.calls.map(call => String(call.arguments[0])).join('\n'), /Could not save the view/, 'on stderr, where the host names no other place');
 });
 
 test('a reader shows the view of the memory that is held, writes nothing, and folds it to any size', async t => {

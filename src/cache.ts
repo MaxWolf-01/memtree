@@ -22,8 +22,8 @@ export function splitView(text: string) {
 const MARKS = [0, 20, 40], LIMIT = 4;
 
 /** The mark a request already carries, which holds the cache lifetime its sender chose, or a 5-minute one when it carries none. */
-function markOf(payload: Record<string, unknown>, messages: unknown[]): Record<string, unknown> {
-  const blocks = [payload.system, payload.tools, ...messages.map(m => record(m) ? m.content : undefined)].flatMap(b => Array.isArray(b) ? b : []);
+function markOf(payload: Record<string, unknown>, messages: Record<string, unknown>[]): Record<string, unknown> {
+  const blocks = [payload.system, payload.tools, ...messages.map(m => m.content)].flatMap(b => Array.isArray(b) ? b : []);
   const found = blocks.find(b => record(b) && record(b.cache_control));
   return record(found) && record(found.cache_control) ? { ...found.cache_control } : { type: 'ephemeral' };
 }
@@ -47,13 +47,13 @@ export interface CacheOptions {
  * These replace the marks already there and keep their lifetime.
  * A request without a view is left as it is. */
 export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOptions = {}): unknown {
-  if (!record(payload) || !Array.isArray(payload.messages)) return payload;
-  const messages: unknown[] = payload.messages;
-  const view = messages.map(m => record(m) && m.role === 'user' && Array.isArray(m.content) ? viewBlocks(m.content) : []).find(blocks => blocks.length);
+  if (!record(payload) || !Array.isArray(payload.messages) || !payload.messages.every(record)) return payload;
+  const messages = payload.messages;
+  const view = messages.map(m => m.role === 'user' && Array.isArray(m.content) ? viewBlocks(m.content) : []).find(blocks => blocks.length);
   if (!view) return payload;
   const mark = markOf(payload, messages);
   if (typeof payload.system === 'string' && payload.system) payload.system = [{ type: 'text', text: payload.system }];
-  for (const section of [payload.system, payload.tools, messages, ...messages.map(m => record(m) ? m.content : undefined)])
+  for (const section of [payload.system, payload.tools, messages, ...messages.map(m => m.content)])
     if (Array.isArray(section)) for (const item of section) if (record(item)) delete item.cache_control;
   const system: unknown = Array.isArray(payload.system) ? payload.system.at(-1) : undefined;
   const ends = [text(system) ? system : undefined, markEnd ? endBlock(messages) : undefined].filter(record);
@@ -67,10 +67,9 @@ export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOpt
  * The mark sits on the block, not at the top level: a top-level mark defaults to 5 minutes, and Anthropic refuses one whose lifetime
  * differs from that of a mark on the same block.
  * Pi may end the request with an empty system message carrying settings; it holds nothing to cache. */
-function endBlock(messages: unknown[]) {
-  const message = messages.filter(m => !record(m) || m.role !== 'system').at(-1);
-  if (!record(message)) return undefined;
+function endBlock(messages: Record<string, unknown>[]) {
+  // The message that holds the view is one.
+  const message = messages.findLast(m => m.role !== 'system')!;
   if (typeof message.content === 'string') message.content = [{ type: 'text', text: message.content }];
-  if (!Array.isArray(message.content)) return undefined;
-  return message.content.findLast((b: unknown) => record(b) && b.type !== 'thinking' && b.type !== 'redacted_thinking');
+  return (message.content as unknown[]).findLast(b => record(b) && b.type !== 'thinking' && b.type !== 'redacted_thinking');
 }

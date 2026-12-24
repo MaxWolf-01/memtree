@@ -9,7 +9,7 @@ const REF = /\[image ([0-9a-f]{16})\]/g;
 /** The ref that names an image in memory's text. */
 export const ref = (name: string) => `[image ${name}]`;
 /** Named by the image as the message holds it, before any shrinking, so it always gets the same name. */
-export const imageName = (image: Image) => createHash('sha256').update(image.data).digest('hex').slice(0, 16);
+const imageName = (image: Image) => createHash('sha256').update(image.data).digest('hex').slice(0, 16);
 
 /** Keeps an image once, as `shrink` gives it. A type memory does not keep is left out of the store. */
 export async function keepImage(images: ImageStore, image: Image, shrink: (image: Image) => Promise<Image | undefined>) {

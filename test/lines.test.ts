@@ -61,8 +61,8 @@ test('a merge no shorter than the two lines it replaces is asked for again, down
   assert.equal(last(asks[1]), `Too long: your line is 300 bytes, over the 214-byte limit. Write\nthe whole line again for the same <input>, cutting just enough of the\nleast valuable items to fit before this cut:\n${'m'.repeat(214)}| ← LIMIT`);
 });
 
-test('a reply cut off, one that calls a tool and one with no words are no line, and a copied id+n| head is cut from one', async t => {
-  const { line, asks } = await lineFor(t, long(0), [{ text: 'half a li', stop: 'cut off' }, { text: 'let me look', stop: 'tool call' }, ' \n', '12+4|user: kept']);
+test('a reply that is unfinished and one with no words are no line, and a copied id+n| head is cut from one', async t => {
+  const { line, asks } = await lineFor(t, long(0), [{ text: 'half a li', stop: 'unfinished' }, ' \n', '12+4|user: kept']);
   assert.equal(line, 'user: kept');
   assert.ok(asks.every(ask => ask.messages.length === 1), 'asked the same again');
 });
@@ -158,4 +158,13 @@ test('closing ends the summaries that wait for the first, with no call made', as
   for (let i = 0; i < 3; i++) memory.append({ kind: 'user', text: long(i) });
   await settled(); await memory.close();
   assert.deepEqual(ids(), [0]);
+});
+test('messages that failed and wait keep no later message from its line', async t => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 }); t.after(() => mock.timers.reset());
+  let down = true;
+  const memory = open(t, hostOf(scratch(t), () => { if (down) throw new Error('down'); return 'a line'; }, { retryMs: [3_600_000, 3_600_000] }));
+  for (let i = 0; i < 8; i++) memory.append({ kind: 'user', text: long(i) });
+  await memory.idle(); down = false;
+  memory.append({ kind: 'user', text: long(8) }); await memory.idle();
+  assert.equal(memory.line({ l: 0, i: 8 }), 'a line'); assert.equal(memory.status.failing, 8);
 });

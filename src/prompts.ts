@@ -1,4 +1,4 @@
-import { NODE, start, type Compression, type Host, type Part } from './memory.ts';
+import { label, NODE, start, type Compression, type Host } from './memory.ts';
 
 // Adapted from Victor Taelin's OptChat recipe (https://gist.github.com/VictorTaelin/91837951a5ce5b38f341ec1ba1df6449) by way of pi-optchat.
 /** What a summary is told ahead of the view, the same in every one, so all but the first read it from the cache. */
@@ -65,7 +65,6 @@ a fact ${name} must know. If told the line is too long, shorten it. Non-ASCII
 characters cost 2-4 bytes.
 ${rules ? `\n${rules}\n` : ''}`;
 
-const label = (part: Part) => `${start(part)}+${2 ** part.l}`;
 // The raw call a tool's result answers. pi-optchat's A/B (https://github.com/jonaslsaa/pi-optchat/issues/153): recall 3.88 without it, 4.22 with.
 const callBlock = (i: number, call?: { i: number; text: string }) => call ? `<call> is the tool call that message ${i} answers (message ${call.i}, which has its own line): context, like <chat>.
 <call>

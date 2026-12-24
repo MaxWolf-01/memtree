@@ -19,7 +19,7 @@ export interface Host<K extends string = string> {
    * Asked per summary. */
   prompt: () => { system: string; rules?: string };
   /** How a message is headed where the model reads it: its kind, unless the host says more. */
-  head?: (entry: Entry<K>) => string;
+  head?: (entry: Logged<K>) => string;
   /** The view's budget in bytes: it grows to this and merges down to half of it. */
   budget?: number;
   /** When two lines are merged: once a view is over its budget and needs the merge, or as soon as both are written. */
@@ -32,23 +32,25 @@ export interface Host<K extends string = string> {
   onLine?: (part: Part, text: string) => void;
   /** Told whenever `status` or the view may have changed. */
   onChange?: () => void;
+  /** Told what went wrong that memory goes on without; `console.error` unless the host says. */
   warn?: (problem: string) => void;
 }
 
 /** A request for a line, to send with the turns' tools, so that it reads what the turns cached. */
 export interface Ask { system: string; messages: { role: 'user' | 'assistant'; content: Block[] }[] }
 export type Block = { type: 'text'; text: string } | Image;
-/** What the model answered, and why that is no whole line, if it is none: it ran out of tokens, it called a tool, or the model or the
- * provider's filter refused, in which case asking again would give the same. */
-export interface Reply { text: string; stop?: 'cut off' | 'tool call' | 'refused' }
+/** What the model answered, and why that is no whole line, if it is none: `unfinished` where it ran out of tokens or called a tool,
+ * `refused` where the model or the provider's filter did, in which case asking again would give the same. */
+export interface Reply { text: string; stop?: 'unfinished' | 'refused' }
 /** Throws where no answer came, and memory asks again later.
  * `started`, if the host calls it once the answer begins, lets summaries that share this one's cache go ahead sooner. */
 export type Model = (ask: Ask, signal: AbortSignal, started: () => void) => Promise<Reply>;
 
 /** Whatever else a host puts on a message (a window, a receipt, an origin) is stored and handed back untouched. */
 export type Message<K extends string = string> = { kind: K; text: string; date?: string; [field: string]: unknown };
-/** A logged message. `size` is the bytes of its head and text. */
-export interface Entry<K extends string = string> { readonly i: number; readonly kind: K; readonly text: string; readonly date: string; readonly size: number; readonly [field: string]: unknown }
+export interface Logged<K extends string = string> { readonly i: number; readonly kind: K; readonly text: string; readonly date: string; readonly [field: string]: unknown }
+/** A logged message as the log keeps it: `size` is the bytes of its head and text. */
+export interface Entry<K extends string = string> extends Logged<K> { readonly size: number }
 /** The line `i` of level `l`: it stands for the 2^l messages from i * 2^l on. */
 export interface Part { l: number; i: number }
 /** A line that is written. `size` is its bytes in a view. */
@@ -107,7 +109,7 @@ const flat = (s: string) => s.replace(/[\r\n]+/g, ' ');
 /** The first `limit` bytes, without a split character at the end. */
 export const cut = (s: string, limit: number) => Buffer.from(s).subarray(0, limit).toString('utf8').replace(/\uFFFD+$/, '');
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
-const label = (part: Part) => `${start(part)}+${2 ** part.l}`;
+export const label = (part: Part) => `${start(part)}+${2 ** part.l}`;
 const show = (part: Part, text: string) => `${label(part)}|${flat(text)}`;
 export const VIEW_OPEN = '<chat>\n';
 const VIEW_FRAME_BYTES = bytes(`${VIEW_OPEN}</chat>`);
@@ -213,12 +215,13 @@ export class Memory<K extends string = string> {
   private readonly closed = new AbortController();
   private readonly host: Host<K>;
   private readonly writes: boolean;
+  private readonly warn: (problem: string) => void;
   private readonly write: ReturnType<typeof lineWriter>;
 
   /** Without `writes`, memory reads the store and changes nothing: no model call, no save.
    * Keeping it to one writer is the host's to do (`lock`): the store refuses a second one's messages, not its lines. */
   constructor(host: Host<K>, writes = true) {
-    this.host = host; this.writes = writes; this.write = lineWriter(host);
+    this.host = host; this.writes = writes; this.warn = host.warn ?? console.error; this.write = lineWriter(host);
     const budget = host.budget ?? VIEW, size = (p: Part) => headBytes(p) + (this.node(p)?.size ?? UNWRITTEN_BYTES), written = (p: Part) => !!this.node(p);
     // The frame counts from the start, and an empty view keeps a blank line, which the first line then takes.
     const view = (high: number) => new Sawtooth(high - VIEW_FRAME_BYTES, high / 2 - VIEW_FRAME_BYTES, size, written);
@@ -245,7 +248,7 @@ export class Memory<K extends string = string> {
     if (!this.writes) throw new Error('This memory was opened for reading.');
     if (this.closed.signal.aborted) throw new Error('Memory is closed.');
     if (!Object.hasOwn(this.host.kinds, message.kind)) throw new Error(`No kind of message is called ${message.kind}.`);
-    const entry = this.measured({ ...message, i: this.log.length, date: message.date ?? new Date().toISOString() } as Omit<Entry<K>, 'size'>);
+    const entry = this.measured({ ...message, i: this.log.length, date: message.date ?? new Date().toISOString() } as Logged<K>);
     this.host.store.append(entry);
     this.log.push(entry); this.push(entry.i);
     if (this.fit()) this.save();
@@ -267,7 +270,7 @@ export class Memory<K extends string = string> {
   async turn({ carries = [], signal }: { carries?: readonly number[]; signal?: AbortSignal } = {}): Promise<Turn> {
     const whole = new Set(carries), logged = this.log.length;
     const shown = () => this.view.filter(p => p.l || !whole.has(p.i));
-    await this.until(() => this.stalled || shown().every(p => start(p) >= logged || this.node(p) || this.failures.has(key(p))), signal);
+    await this.until(() => !this.writes || shown().every(p => start(p) >= logged || this.node(p) || this.failures.has(key(p))), signal);
     const parts = shown();
     return { view: splitView(frame(parts.map(p => this.show(p)))), missing: parts.filter(p => !this.node(p)).length };
   }
@@ -314,7 +317,7 @@ export class Memory<K extends string = string> {
   get status(): Status {
     const waiting = [...this.failures.values()].filter(f => f.at > Date.now()), owed = this.owed();
     return {
-      messages: this.log.length, lines: this.view.length, viewBytes: bytes(this.render()), done: this.peak - owed, total: this.peak,
+      messages: this.log.length, lines: this.view.length, viewBytes: this.chat.size + VIEW_FRAME_BYTES + (this.view.length ? 0 : 1), done: this.peak - owed, total: this.peak,
       failing: this.failures.size, error: this.error, retryAt: waiting.length ? new Date(Math.min(...waiting.map(f => f.at))) : undefined,
     };
   }
@@ -337,8 +340,8 @@ export class Memory<K extends string = string> {
     if (gap >= 0) throw new Error(`The log is noncontiguous at message ${gap}; refusing to change it.`);
     return log;
   }
-  private measured(entry: Omit<Entry<K>, 'size'>) {
-    return { ...entry, size: bytes(this.leaf(entry as Entry<K>)) } as Entry<K>;
+  private measured(entry: Logged<K>) {
+    return { ...entry, size: bytes(this.leaf(entry)) } as Entry<K>;
   }
   private loadTree({ tree }: Saved) {
     for (const value of tree) {
@@ -360,7 +363,7 @@ export class Memory<K extends string = string> {
     const saved = parse(view);
     // pi-optchat saves an object since its 0.13, the list under `parts`.
     const chat = this.tiling(object(saved) && !Array.isArray(saved) ? saved.parts : saved);
-    if (!chat) { this.host.warn?.('Worked the view out again: the saved one does not match the log.'); return 0; }
+    if (!chat) { this.warn('Worked the view out again: the saved one does not match the log.'); return 0; }
     for (const part of chat) this.chat.push(part);
     const covered = chat.length ? end(chat.at(-1)!) : 0;
     // A host gone back to its earlier code has moved the view on without the batch.
@@ -392,7 +395,7 @@ export class Memory<K extends string = string> {
     const list = ({ parts }: Sawtooth) => parts.map(p => [p.l, p.i]), view = JSON.stringify(list(this.chat));
     const batch = { of: view, merging: this.chat.merging, summaries: list(this.summaries), summariesMerging: this.summaries.merging };
     try { this.host.store.saveView(view, JSON.stringify(batch)); }
-    catch (error) { this.host.warn?.(`Could not save the view: ${messageOf(error)}`); }
+    catch (error) { this.warn(`Could not save the view: ${messageOf(error)}`); }
   }
 
   // ---- the views ----
@@ -466,9 +469,9 @@ export class Memory<K extends string = string> {
     if (this.closed.signal.aborted) return;
     // One clock reading: skipping a line and arming its retry must agree on what is due.
     const now = Date.now();
-    for (const part of this.queue()) {
+    for (const part of this.queue(now)) {
       if (this.busy.size >= JOBS) break;
-      if (!this.busy.has(key(part)) && (this.failures.get(key(part))?.at ?? 0) <= now) this.begin(part);
+      if (!this.busy.has(key(part)) && this.due(part, now)) this.begin(part);
     }
     clearTimeout(this.retry);
     const due = Math.min(...[...this.failures.values()].map(f => f.at).filter(at => at > now));
@@ -476,13 +479,14 @@ export class Memory<K extends string = string> {
     if (Number.isFinite(due)) this.retry = setTimeout(() => this.schedule(), Math.min(due - now, 2 ** 31 - 1)).unref();
   }
   /** What can be written now, in order.
-   * A message's line starts once fewer than JOBS lines before it are unwritten; a merge, once both halves are written.
+   * A message's line starts once fewer than JOBS lines before it are unwritten, those that wait for a retry aside; a merge, once both
+   * halves are written.
    * Written at once, they go by where their context ends, a merge first at a tie: messages first would leave the merges waiting
    * through a backlog, the views over budget, and most of what summaries read uncached.
    * Written as needed, messages go first: the next turn waits on their lines and on no merge, and a view changes only once a whole
    * batch is written. */
-  private queue(): Part[] {
-    const messages = this.unwritten.values().take(JOBS).map(i => ({ l: 0, i })).toArray();
+  private queue(now: number): Part[] {
+    const messages = this.unwritten.values().map(i => ({ l: 0, i })).filter(part => this.due(part, now)).take(JOBS).toArray();
     if (this.host.merges === 'at once') {
       const at = (part: Part) => part.l ? end(part) : part.i;
       return [...messages, ...this.mergeable.values()].sort((a, b) => at(a) - at(b) || b.l - a.l);
@@ -490,6 +494,7 @@ export class Memory<K extends string = string> {
     const planned = this.planned();
     return [...messages, ...[...this.mergeable.values()].filter(part => planned.has(key(part)))];
   }
+  private due(part: Part, now: number) { return (this.failures.get(key(part))?.at ?? 0) <= now; }
   private begin(part: Part) {
     const id = key(part);
     this.busy.set(id, this.build(part).catch(error => { if (!this.closed.signal.aborted) this.fail(part, error); })
@@ -502,7 +507,7 @@ export class Memory<K extends string = string> {
     this.error = messageOf(error);
     const report = now - reported >= REPORT_MS;
     this.failures.set(key(part), { tries: tries + 1, at: now + Math.min(longest, first * 2 ** tries), reported: report ? now : reported });
-    if (report) this.host.warn?.(`Could not write line ${label(part)}, try ${tries + 1}: ${this.error}`);
+    if (report) this.warn(`Could not write line ${label(part)}, try ${tries + 1}: ${this.error}`);
   }
   private async build(part: Part) {
     const text = await this.compress(part);
@@ -534,7 +539,7 @@ export class Memory<K extends string = string> {
       });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      this.host.warn?.(`Line ${label(part)} keeps the start of what it stands for: ${error.message}`);
+      this.warn(`Line ${label(part)} keeps the start of what it stands for: ${error.message}`);
       return short ? whole : cut(`${CLIPPED} ${flat(source)}`, NODE);
     }
   }
@@ -561,8 +566,8 @@ export class Memory<K extends string = string> {
 
   // ---- reading back ----
 
-  private head(entry: Entry<K>) { return this.host.head?.(entry) ?? entry.kind; }
-  private leaf(entry: Entry<K>) { return `${this.head(entry)}: ${entry.text}`; }
+  private head(entry: Logged<K>) { return this.host.head?.(entry) ?? entry.kind; }
+  private leaf(entry: Logged<K>) { return `${this.head(entry)}: ${entry.text}`; }
   private copiesMemory({ kind, text }: Entry): boolean { return (kind === 'tool' || kind === 'echo') && /^(zoom|search)[ :]/.test(text); }
   /** Never splits a character: a page starts on a pair's first half and ends after its second. */
   private page(id: number, offset?: number, limit = PAGE) {
@@ -594,11 +599,9 @@ export class Memory<K extends string = string> {
 
   // ---- waiting ----
 
-  /** Nothing is being written, nothing can start, and something failed: only a retry can go on. */
-  private get stalled() { return !this.writes || (!this.busy.size && !this.scheduled && this.failures.size > 0); }
   private changed() { for (const wake of [...this.waiters]) wake(); this.tell(() => this.host.onChange?.()); }
   /** What was logged or written stands, whatever the host makes of it. */
-  private tell(host: () => void) { try { host(); } catch (error) { this.host.warn?.(`The host failed at the news from its memory: ${messageOf(error)}`); } }
+  private tell(host: () => void) { try { host(); } catch (error) { this.warn(`The host failed at the news from its memory: ${messageOf(error)}`); } }
   private until(done: () => boolean, signal?: AbortSignal) {
     const over = AbortSignal.any([this.closed.signal, ...signal ? [signal] : []]);
     return new Promise<void>((resolve, reject) => {

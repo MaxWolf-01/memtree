@@ -1,4 +1,4 @@
-export { CAP, cap, end, Memory, PAGE, readMemory, start, type Ask, type Block, type Entry, type Host, type Message, type Model, type Node, type Part, type Reply, type Status, type Turn } from './memory.ts';
+export { CAP, cap, end, Memory, PAGE, readMemory, start, type Ask, type Block, type Entry, type Host, type Logged, type Message, type Model, type Node, type Part, type Reply, type Status, type Turn } from './memory.ts';
 export { files, type Writes } from './files.ts';
 export type { ImageStore, Mime, Saved, Store } from './store.ts';
 export type { Image } from './images.ts';
