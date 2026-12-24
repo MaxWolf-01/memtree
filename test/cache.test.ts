@@ -7,7 +7,11 @@ const HOUR = { type: 'ephemeral', ttl: '1h' }, SHORT = { type: 'ephemeral' };
 type Block = Record<string, unknown> & { type: string; text?: string; cache_control?: unknown };
 const text = (text: string, more = {}): Block => ({ type: 'text', text, ...more });
 /** The blocks of a view of `lines` lines, as a turn gets them. */
-const view = (lines: number) => [...Array.from({ length: Math.floor((lines + 1) / 4) }, (_, k) => text(`${k ? '' : '<chat>\n'}${'0+1|user: m\n'.repeat(k ? 4 : 3)}`)), text(`${'0+1|user: m\n'.repeat((lines + 1) % 4)}</chat>`)];
+const view = (lines: number) => {
+  const all = ['<chat>\n', ...Array.from({ length: lines }, () => '0+1|user: m\n'), '</chat>'], blocks: string[] = [];
+  while (all.length > 4) blocks.push(all.splice(0, 4).join(''));
+  return [...blocks, all.join('')].map(block => text(block));
+};
 type Payload = { system?: Block[] | string; tools?: Block[]; messages: { role: string; content: Block[] | string }[] };
 /** Where the marks are: `system`, a tool's place, or `message.block`. */
 const marks = ({ system, tools = [], messages }: Payload) => [
