@@ -418,13 +418,14 @@ export class Memory<K extends string = string> {
     this.peak = owed > 0 ? Math.max(this.peak, owed) : 0;
     return merged || mergedToo || before[0] !== this.chat.merging || before[1] !== this.summaries.merging;
   }
-  /** With merges as needed, one view's batch: planned once the view is over its budget, swapped in once every planned merge is
-   * written. Returns whether the view merged. */
+  /** With merges as needed, one view's batch: planned once the view is over its budget, swapped in once every merge it needs is
+   * written. A written plan is worked out again, since messages came meanwhile and a merge can be larger than it was guessed.
+   * Returns whether the view merged. */
   private batch(view: Sawtooth, total: number) {
-    const plan = this.plans.get(view) ?? (view.size > view.high ? this.plan(view, total) : undefined);
-    if (!plan) return false;
-    this.plans.set(view, plan);
-    if (![...plan].every(id => this.tree.has(id))) return false;
+    let plan = this.plans.get(view);
+    if (!plan && view.size <= view.high) return false;
+    if (!plan || [...plan].every(id => this.tree.has(id))) plan = this.plan(view, total);
+    if (plan.size) { this.plans.set(view, plan); return false; }
     this.plans.delete(view);
     return view.fit(total, true);
   }

@@ -62,6 +62,18 @@ test('a memory that lost its whole tree writes it again, and its view comes back
   assert.equal(memory.status.done, memory.status.total);
 });
 
+for (const [budget, line, merge] of [[1500, 400, 100], [1500, 400, 400], [3000, 400, 400]])
+  test(`a batch takes in the messages that came while it was written: a budget of ${budget}, lines of ${line} bytes and merges of ${merge}`, async t => {
+    const answers: (() => void)[] = [];
+    const memory = open(t, hostOf(scratch(t), ({ part }) => new Promise<string>(resolve => { answers.push(() => resolve('x'.repeat(part.l ? merge : line))); }), { budget }));
+    const answer = async (count: number) => { for (let k = 0; k < count; k++) { await settled(); if (!answers.length) return; answers.shift()!(); } };
+    for (let i = 0; i < 12; i++) memory.append({ kind: 'user', text: long(i) });
+    await answer(12);
+    for (let i = 12; i < 32; i++) memory.append({ kind: 'user', text: long(i) });
+    await answer(Infinity); await memory.idle(); tiles(memory.view, 32);
+    assert.ok(measured(memory) <= budget / 2, `${measured(memory)} bytes`);
+  });
+
 test("merged at once, up to 8 lines are written at a time, in the order their contexts end", async t => {
   const started: string[] = [], release: (() => void)[] = [];
   const memory = open(t, hostOf(scratch(t), ({ part }) => new Promise<string>(resolve => { started.push(`${part.l}:${part.i}`); release.push(() => resolve('x'.repeat(400))); }), { merges: 'at once' }));
@@ -114,7 +126,8 @@ for (const merges of HOW) test(`merges ${merges}: a memory reopened at any time 
       memory.append({ kind: 'user', text: long(i) }); await memory.idle();
     }
     assert.ok(memory.view.some(p => p.l > 0));
-    return views;
+    // Which of the merges written together goes first depends on what the process knows to be cached.
+    return views.sort();
   };
   assert.deepEqual(await run(true), await run(false));
 });
