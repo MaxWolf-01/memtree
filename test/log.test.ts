@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -127,9 +127,11 @@ test('a closed memory takes no message', async t => {
   assert.throws(() => memory.append({ kind: 'user', text: 'late' }), /closed/);
 });
 
-test('the log is readable JSON lines with the ids, kinds and texts', t => {
-  const directory = scratch(t), memory = open(t, hostOf(directory));
-  memory.append({ kind: 'user', text: 'é\nline', date: '2026-01-01T00:00:00Z' });
-  const [file] = readdirSync(join(directory, 'main'));
-  assert.deepEqual(JSON.parse(readFileSync(join(directory, 'main', file), 'utf8')), { i: 0, kind: 'user', text: 'é\nline', date: '2026-01-01T00:00:00Z', size: 13 });
+test('a message and a line are each one JSON line, a line under the level and place it has in the tree', async t => {
+  const directory = scratch(t), memory = open(t, hostOf(directory, undefined, { merges: 'at once' })), date = '2026-01-01T00:00:00Z';
+  memory.append({ kind: 'user', text: 'é\nline', date }); memory.append({ kind: 'talk', text: 'ok', date });
+  await memory.idle();
+  const lines = (name: string) => linesIn(join(directory, name)).split('\n').filter(Boolean).map(line => JSON.parse(line) as unknown);
+  assert.deepEqual(lines('main'), [{ i: 0, kind: 'user', text: 'é\nline', date, size: 13 }, { i: 1, kind: 'talk', text: 'ok', date, size: 8 }]);
+  assert.deepEqual(lines('tree'), [{ l: 0, i: 0, text: 'user: é\nline', size: 13 }, { l: 0, i: 1, text: 'talk: ok', size: 8 }, { l: 1, i: 0, text: 'user: é\nline\ntalk: ok', size: 22 }]);
 });
