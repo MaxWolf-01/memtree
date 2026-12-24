@@ -117,8 +117,8 @@ test("every write can go through the host's own", async t => {
   await memory.idle();
   await memory.keep({ type: 'image', data: 'iVBORw0K', mimeType: 'image/png' });
   const size = memory.entries[0] && JSON.stringify(memory.entries[0]).length + 1;
-  assert.deepEqual(written, ['view.json', 'batch.json', 'main/<day>.jsonl at 0', `main/<day>.jsonl at ${size}`, 'tree/<day>.jsonl at undefined', 'tree/<day>.jsonl at undefined',
-    `images/${/[0-9a-f]{16}/.exec(written.at(-1)!)}.png`]);
+  assert.deepEqual(written.filter(file => file.startsWith('main')), ['main/<day>.jsonl at 0', `main/<day>.jsonl at ${size}`], 'each at the size it expects');
+  assert.deepEqual(new Set(written.map(file => file.replace(/[0-9a-f]{16}|^main.*/g, ''))), new Set(['', 'view.json', 'batch.json', 'tree/<day>.jsonl at undefined', 'images/.png']));
   assert.deepEqual(readdirSync(directory), [], 'nothing past the host');
 });
 

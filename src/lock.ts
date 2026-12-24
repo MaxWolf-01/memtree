@@ -29,9 +29,8 @@ export async function lock(directory: string, holder: string): Promise<() => Pro
     unlinkSync(path);
     await listen();
   }
-  const release = () => new Promise<void>(resolve => server.close(() => resolve()));
-  try { chmodSync(path, 0o600); } catch (error) { await release(); throw error; }
-  return release;
+  chmodSync(path, 0o600);
+  return () => new Promise<void>(resolve => server.close(() => resolve()));
 }
 
 /** What the holder says, or undefined when nothing listens. */
@@ -39,7 +38,8 @@ function askHolder(path: string) {
   return new Promise<string | undefined>((resolve, reject) => {
     const socket = createConnection(path);
     let said = '';
-    socket.setTimeout(1500, () => { socket.destroy(); reject(new Error(`The holder of ${path} did not answer, so its lock is not taken.`)); });
+    const deadline = setTimeout(() => { socket.destroy(); reject(new Error(`The holder of ${path} did not answer, so its lock is not taken.`)); }, 1500);
+    socket.on('close', () => clearTimeout(deadline));
     socket.on('data', data => { said += data.toString(); });
     socket.on('end', () => resolve(said || 'another process'));
     socket.on('error', (error: NodeJS.ErrnoException) => error.code === 'ECONNREFUSED' ? resolve(undefined) : reject(error));

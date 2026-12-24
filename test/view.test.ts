@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { end, readMemory, start, type Memory, type Part } from '../src/index.ts';
@@ -52,11 +52,13 @@ test("merged when needed, a new message's line is written ahead of a batch of me
   assert.ok(started.length > 8 && measured(memory) <= 10_000);
 });
 
-test('a batch is planned before any line is written', async t => {
-  const memory = open(t, hostOf(scratch(t), () => new Promise<never>(() => {}), { budget: 1200 }));
-  for (let i = 0; i < 40; i++) memory.append({ kind: 'user', text: long(i) });
-  await settled();
-  assert.ok(memory.status.total > 40, `${memory.status.total} owed`);
+test('a memory that lost its whole tree writes it again, and its view comes back within the budget', async t => {
+  const directory = scratch(t), host = () => hostOf(directory, () => 'x'.repeat(200), { budget: 1500 });
+  mkdirSync(join(directory, 'main'));
+  writeFileSync(join(directory, 'main', '2026-01-01.jsonl'), Array.from({ length: 40 }, (_, i) => `${JSON.stringify({ i, kind: 'user', text: long(i), date: '2026-01-01T00:00:00Z' })}\n`).join(''));
+  const memory = open(t, host()); await memory.idle();
+  assert.ok(measured(memory) <= 1500, `${measured(memory)} bytes`); tiles(memory.view, 40);
+  assert.equal(memory.status.done, memory.status.total);
 });
 
 test("merged at once, up to 8 lines are written at a time, in the order their contexts end", async t => {
@@ -65,10 +67,9 @@ test("merged at once, up to 8 lines are written at a time, in the order their co
   // The first line warms the cache the others wait for.
   memory.append({ kind: 'user', text: long(0) }); await settled(); release[0](); await memory.idle();
   for (let i = 1; i <= 12; i++) memory.append({ kind: 'user', text: long(i) });
-  for (let k = 1; started.length < 9; k++) { await settled(); release[k](); }
-  assert.deepEqual(started.filter(id => id.startsWith('0:')).slice(0, 9), Array.from({ length: 9 }, (_, i) => `0:${i}`));
-  assert.ok(started.indexOf('1:0') < started.indexOf('0:9') || !started.includes('0:9'), started.join(' '));
-  while (memory.status.done < memory.status.total) { await settled(); for (const go of release) go(); }
+  await settled(); assert.equal(started.length, 1 + 8);
+  for (let k = 1; k < release.length; k++) { release[k](); await settled(); }
+  assert.equal(started.join(' '), '0:0 0:1 0:2 0:3 0:4 0:5 0:6 0:7 0:8 1:0 0:9 1:1 0:10 1:2 0:11 1:3 0:12 1:4 2:0 1:5 2:1 2:2 3:0');
 });
 
 test('a saved view is taken as it is, and worked out again only where it does not tile the log', async t => {
@@ -135,10 +136,11 @@ test('a turn waits for the lines of what was logged before it, and for nothing a
 });
 
 test('no turn waits for another: with one still running, a second reads what the first has logged so far', async t => {
-  const memory = open(t, hostOf(scratch(t), ({ part }) => `line ${part.i}`));
+  const answer = Promise.withResolvers<string>(), memory = open(t, hostOf(scratch(t), ({ part }) => part.i ? `line ${part.i}` : answer.promise));
   const question = memory.append({ kind: 'user', text: long('algebra') });
   const first = await memory.turn({ carries: [question] });
-  assert.deepEqual(first.view, ['<chat>\n\n</chat>']);
+  assert.deepEqual(first.view, ['<chat>\n\n</chat>'], 'it waits for no line of what it carries');
+  answer.resolve('line 0');
   memory.append({ kind: 'tool', text: long('read') });
   // The first turn never ends.
   const other = memory.append({ kind: 'user', text: 'biology' });
@@ -195,7 +197,7 @@ test('a view that cannot be saved only warns', async t => {
 });
 
 test('a reader shows the view of the memory that is held, writes nothing, and folds it to any size', async t => {
-  const directory = scratch(t), host = hostOf(directory, ({ part }) => `${part.l}:${part.i} ${'x'.repeat(200)}`, { budget: 6000, merges: 'at once' });
+  const directory = scratch(t), host = hostOf(directory, ({ part }) => part.l || part.i < 40 ? `${part.l}:${part.i} ${'x'.repeat(200)}` : new Promise<never>(() => {}), { budget: 6000, merges: 'at once' });
   const memory = open(t, host);
   for (let i = 0; i < 40; i++) memory.append({ kind: 'user', text: long(i) });
   await memory.idle();
@@ -204,13 +206,17 @@ test('a reader shows the view of the memory that is held, writes nothing, and fo
   held.append({ kind: 'user', text: 'short' }); held.append({ kind: 'user', text: long(1) }); await settled();
   assert.equal(held.fold(1000), '0+1|user: short', 'a line not written yet is left out'); release();
 
-  const files = () => ['view.json', 'batch.json'].map(name => readFileSync(join(directory, name), 'utf8')), before = files();
-  const reader = readMemory(host);
+  // The view has grown since it was saved, and a line is still owed.
+  memory.append({ kind: 'user', text: long(40) }); await settled();
+  const files = () => readdirSync(directory, { recursive: true, withFileTypes: true }).filter(file => file.isFile()).map(file => [file.name, readFileSync(join(file.parentPath, file.name), 'utf8')]), before = files();
+  assert.notDeepEqual(JSON.parse(readFileSync(join(directory, 'view.json'), 'utf8')), parts(memory));
+  let asked = 0;
+  const reader = readMemory({ ...host, model: async () => { asked++; return { text: 'x' }; } } as typeof host);
   assert.equal(reader.render(), memory.render());
-  assert.equal((await reader.turn()).missing, 0);
+  assert.equal((await reader.turn()).missing, 1);
   assert.throws(() => reader.append({ kind: 'user', text: 'x' }), /opened for reading/);
-  await reader.idle(); assert.deepEqual(files(), before);
-  assert.throws(() => readFileSync(join(scratch(t), 'main')), 'a reader makes no directory');
+  await reader.idle(); await settled(); assert.deepEqual(files(), before); assert.equal(asked, 0);
+  const empty = scratch(t); await readMemory(hostOf(empty)).close(); assert.deepEqual(readdirSync(empty), []);
   for (const budget of [3000, 1000, 300, 0]) {
     const lines = reader.fold(budget).split('\n').filter(Boolean);
     assert.ok(lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0) <= budget);

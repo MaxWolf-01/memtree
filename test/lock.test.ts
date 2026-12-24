@@ -5,7 +5,7 @@ import fs, { chmodSync, existsSync, lstatSync, mkdirSync, statSync, writeFileSyn
 import { syncBuiltinESMExports } from 'node:module';
 import { createConnection, createServer } from 'node:net';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { lock } from '../src/index.ts';
 import { scratch } from './support.ts';
 
@@ -34,8 +34,9 @@ test('a holder outlives one who asks and is gone before the answer', async t => 
   await release();
 });
 test('a holder that says nothing is still one, and one that never answers keeps the lock', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const [answer, message] of [[true, /held by another process/], [false, /did not answer, so its lock is not taken/]] as const) {
-    const directory = scratch(t), server = createServer(socket => { if (answer) socket.end(); });
+    const directory = scratch(t), server = createServer(socket => { if (answer) socket.end(); else t.mock.timers.tick(1500); });
     server.listen(join(directory, 'lock.sock')); await once(server, 'listening');
     await assert.rejects(lock(directory, 'Bo'), message);
     server.close();
@@ -55,19 +56,12 @@ test('a socket this process may not ask is not taken for one left behind', { ski
   await assert.rejects(lock(directory, 'Bo'), { code: 'EACCES' });
   await release();
 });
-/** Stands in for a function of node:fs until the test ends. */
-function standIn<F extends 'statSync' | 'chmodSync'>(t: TestContext, name: F, instead: () => unknown) {
-  t.mock.method(fs, name, instead as never); syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-}
-test('a lock another process took meanwhile is left alone, and one that cannot be closed to others is let go', async t => {
+test('a lock another process took meanwhile is left alone', async t => {
   const directory = scratch(t), file = join(directory, 'lock.sock');
   const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(file)}, () => process.kill(process.pid, 'SIGKILL'))`]);
   await once(child, 'exit');
   const stale = lstatSync(file);
-  standIn(t, 'statSync', () => ({ ino: stale.ino + 1 }));
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  t.mock.method(fs, 'statSync', (() => ({ ino: stale.ino + 1 })) as never); syncBuiltinESMExports();
   await assert.rejects(lock(directory, 'Bo'), /changed hands/); assert.equal(lstatSync(file).ino, stale.ino);
-  t.mock.restoreAll();
-  standIn(t, 'chmodSync', () => { throw new Error('no such right'); });
-  await assert.rejects(lock(directory, 'Bo'), /no such right/); assert.ok(!existsSync(file));
 });

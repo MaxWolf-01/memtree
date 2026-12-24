@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { cpSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Part } from '../src/index.ts';
+import type { Entry, Part } from '../src/index.ts';
 // @ts-expect-error: plain JavaScript.
 import { FileStore } from './earlier/0.16.1/files.js';
 // @ts-expect-error: plain JavaScript.
 import { openMemory } from './earlier/0.16.1/memory.js';
 // @ts-expect-error: plain JavaScript.
 import { Memory as Memory8 } from './earlier/0.8.0/memory.js';
-import { hostOf, long, open, parts, scratch } from './support.ts';
+import { hostOf, linesIn, long, open, parts, scratch } from './support.ts';
 
 // `written/` holds a small made-up memory of each host, written by its own code of before the switch.
 // Jarvis' and skilltree's loaders grew from pi-optchat 0.8.0's, and the hypervisor's code from 0.16.1's, so those stand in for them.
@@ -29,9 +30,9 @@ const older = async (directory: string, warn: (problem: string) => void): Promis
   return opened;
 };
 const HOSTS = {
-  hypervisor: { earlier: newer, fields: { receipt: 'receipt-new' }, kinds: ['user', 'tool', 'echo', 'talk', 'work', 'note'] },
-  jarvis: { earlier: older, fields: {}, kinds: ['wake', 'user', 'tool', 'echo', 'talk', 'aside', 'note'] },
-  skilltree: { earlier: older, fields: { window: 'algebra' }, kinds: ['user', 'tool', 'echo', 'talk', 'work'] },
+  hypervisor: { head: undefined, earlier: newer, fields: { receipt: 'receipt-new' }, kinds: ['user', 'tool', 'echo', 'talk', 'work', 'note'] },
+  jarvis: { head: undefined, earlier: older, fields: {}, kinds: ['wake', 'user', 'tool', 'echo', 'talk', 'aside', 'note'] },
+  skilltree: { earlier: older, fields: { window: 'algebra' }, kinds: ['user', 'tool', 'echo', 'talk', 'work'], head: (entry: Entry) => `[${entry.window}] ${entry.kind}` },
 };
 const lines = (total: number) => {
   const all: Part[] = [];
@@ -42,21 +43,24 @@ const words = ({ entries }: { entries: readonly Record<string, unknown>[] }) => 
 /** The message as the file has it, whatever the code that read it adds. */
 const same = (now: Record<string, unknown>[], before: Record<string, unknown>[]) => assert.deepEqual(now.slice(0, before.length), before);
 
-for (const [name, { earlier, fields, kinds }] of Object.entries(HOSTS))
+for (const [name, { earlier, fields, kinds, head }] of Object.entries(HOSTS))
   for (const merges of ['when needed', 'at once'] as const) test(`a memory ${name} wrote opens here, grows, and opens again in the earlier code, merges ${merges}`, async t => {
     const directory = scratch(t), warnings: string[] = [], warn = (problem: string) => warnings.push(problem);
     cpSync(new URL(`written/${name}`, import.meta.url), directory, { recursive: true });
     const before = await earlier(directory, warn);
     assert.ok(before.entries.length === 45 && before.view.some(part => part.l >= 4));
-    const host = () => ({ ...hostOf(directory, ({ part }) => `a new line ${part.l}:${part.i} ${'x'.repeat(200)}`, { budget: BUDGET, merges, warn }), kinds: Object.fromEntries(kinds.map(kind => [kind, 'words'])), head: undefined });
+    const host = () => ({ ...hostOf(directory, ({ part }) => `a new line ${part.l}:${part.i} ${'x'.repeat(200)}`, { budget: BUDGET, merges, warn }), kinds: Object.fromEntries(kinds.map(kind => [kind, 'words'])), head });
 
     const memory = open(t, host());
     same(words(memory), words(before));
+    // The hypervisor's code writes no size.
+    assert.deepEqual(memory.entries, linesIn(join(directory, 'main')).split('\n').filter(Boolean).map((line, i) => ({ size: memory.entries[i].size, ...JSON.parse(line) as object })), 'its size counted as the host counted it');
     assert.deepEqual(parts(memory), parts(before)); assert.equal(memory.render(), before.render);
     for (const part of lines(45)) assert.equal(memory.line(part), before.line(part), `line ${part.l}:${part.i}`);
 
     for (let i = 0; i < 40; i++) { memory.append({ kind: kinds[i % kinds.length], text: i % 3 ? `new message ${i}` : long(i), ...fields }); await memory.idle(); }
     assert.notDeepEqual(parts(memory).slice(0, before.view.length), parts(before), 'the view merged on');
+    assert.equal(memory.line({ l: 0, i: 46 }), `${name === 'skilltree' ? '[algebra] ' : ''}${kinds[1]}: new message 1`);
     const after = { entries: words(memory), view: parts(memory), render: memory.render(), lines: lines(85).map(part => memory.line(part)) };
     await memory.close();
 
