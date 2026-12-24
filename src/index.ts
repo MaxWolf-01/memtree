@@ -3,3 +3,4 @@ export { files, type Writes } from './files.ts';
 export type { ImageStore, Mime, Saved, Store } from './store.ts';
 export type { Image } from './images.ts';
 export { cachePayload, type CacheOptions } from './cache.ts';
+export { lock } from './lock.ts';
