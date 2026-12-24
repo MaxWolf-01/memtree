@@ -18,7 +18,7 @@ pnpm add https://github.com/MaxWolf-01/memtree/releases/download/v0.1.0/memtree-
 Node 22.19 or newer, on Linux or macOS.
 The tarball holds compiled JavaScript with its types and runs no install script.
 
-To take a new version, run the same command with the address of the newer [release](https://github.com/MaxWolf-01/memtree/releases); the lockfile pins the tarball's hash.
+To take a new version, run the same command with the address of a newer [release](https://github.com/MaxWolf-01/memtree/releases); the lockfile pins the tarball's hash.
 
 ## Use
 

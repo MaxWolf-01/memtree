@@ -1,6 +1,6 @@
 {
   "name": "memtree",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "A chat's memory that never ends: the log, a tree of one-line summaries, and the view a turn starts on.",
   "type": "module",
   "exports": {
