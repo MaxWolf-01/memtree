@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Entry, Part } from '../src/index.ts';
+import type { Logged, Part } from '../src/index.ts';
 // @ts-expect-error: plain JavaScript.
 import { FileStore } from './earlier/0.16.1/files.js';
+// @ts-expect-error: plain JavaScript.
+import { FileStore as ForkStore } from './earlier/fork-summaries/files.js';
+// @ts-expect-error: plain JavaScript.
+import { Memory as ForkMemory } from './earlier/fork-summaries/memory.js';
 // @ts-expect-error: plain JavaScript.
 import { openMemory } from './earlier/0.16.1/memory.js';
 // @ts-expect-error: plain JavaScript.
@@ -12,13 +16,13 @@ import { Memory as Memory8 } from './earlier/0.8.0/memory.js';
 import { hostOf, linesIn, long, open, parts, scratch } from './support.ts';
 
 // `written/` holds a small made-up memory of each host, written by its own code of before the switch.
-// Jarvis' and skilltree's loaders grew from pi-optchat 0.8.0's, and the hypervisor's code from 0.16.1's, so those stand in for them.
+// The hypervisor's code is pi-optchat's branch fork-summaries; Jarvis' and skilltree's loaders grew from pi-optchat 0.8.0's, which stands in for them.
 const BUDGET = 3000;
 type Compress = (input: { part: Part; context: string; source: string }, signal: AbortSignal) => Promise<string>;
 const silent: Compress = (_, signal) => new Promise((_, stop) => signal.addEventListener('abort', () => stop(new Error('closed'))));
 interface Opened { entries: Record<string, unknown>[]; line(part: Part): string | undefined; view: Part[]; render: string }
-const newer = async (directory: string, warn: (problem: string) => void): Promise<Opened> => {
-  const memory = await openMemory(new FileStore(directory, warn), silent, { warn, budget: BUDGET });
+const fork = async (directory: string, warn: (problem: string) => void): Promise<Opened> => {
+  const store = new ForkStore(directory, warn), memory = new ForkMemory({ store, saved: store.load() }, silent, warn, BUDGET, 8, 10_000, true, 640);
   const opened = { entries: memory.entries(), line: (part: Part) => memory.node(part) && memory.line(part), view: [...memory.view], render: memory.render() };
   await memory.close();
   return opened;
@@ -30,9 +34,9 @@ const older = async (directory: string, warn: (problem: string) => void): Promis
   return opened;
 };
 const HOSTS = {
-  hypervisor: { head: undefined, earlier: newer, fields: { receipt: 'receipt-new' }, kinds: ['user', 'tool', 'echo', 'talk', 'work', 'note'] },
+  hypervisor: { head: undefined, earlier: fork, fields: { receipt: 'receipt-new' }, kinds: ['user', 'tool', 'echo', 'talk', 'work', 'note'] },
   jarvis: { head: undefined, earlier: older, fields: {}, kinds: ['wake', 'user', 'tool', 'echo', 'talk', 'aside', 'note'] },
-  skilltree: { earlier: older, fields: { window: 'algebra' }, kinds: ['user', 'tool', 'echo', 'talk', 'work'], head: (entry: Entry) => `[${entry.window}] ${entry.kind}` },
+  skilltree: { earlier: older, fields: { window: 'algebra' }, kinds: ['user', 'tool', 'echo', 'talk', 'work'], head: (entry: Logged) => `[${entry.window}] ${entry.kind}` },
 };
 const lines = (total: number) => {
   const all: Part[] = [];
