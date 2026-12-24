@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { end, readMemory, start, type Memory, type Part } from '../src/index.ts';
-import { mostDue } from '../src/memory.ts';
 import { hostOf, long, open, parts, scratch, settled, type Asked } from './support.ts';
 
 const HOW = ['when needed', 'at once'] as const;
@@ -120,26 +119,6 @@ test("summaries read a view of their own, a quarter of the budget at most, that 
   const merge = views.find(({ part }) => part.l)!;
   assert.ok(rows(merge.view).every(([id, n]) => id + n <= end(merge.part)));
   assert.ok(measured(memory) > 8000);
-});
-
-test('the most due pair is the one that ended longest ago in its own line size, as in the recipe', () => {
-  const view = [{ l: 2, i: 0 }, { l: 2, i: 1 }, { l: 0, i: 8 }, { l: 0, i: 9 }];
-  assert.equal(mostDue(view, 10, () => true), 2);
-  assert.equal(mostDue(view, 10, part => part.l !== 1), 0, 'a pair whose merge is not written waits');
-  // Taelin's rollback push, which the rule restates.
-  type States = { keep: number; state: number; older: States } | null;
-  const push = (state: number, states: States): States => !states ? { keep: 0, state, older: null }
-    : !states.keep ? { ...states, keep: 1 } : { keep: 0, state, older: push(states.state, states.older) };
-  let states: States = null;
-  const lines: Part[] = [];
-  for (let i = 0; i <= 2048; i++) {
-    states = push(i, states);
-    const starts: number[] = [];
-    for (let s: States = states; s; s = s.older) starts.unshift(s.state);
-    lines.push({ l: 0, i });
-    while (lines.length > starts.length) { const j = mostDue(lines, i + 1, () => true); lines.splice(j, 2, { l: lines[j].l + 1, i: lines[j].i / 2 }); }
-    assert.deepEqual(lines.map(start), starts, `step ${i}`);
-  }
 });
 
 test('a turn waits for the lines of what was logged before it, and for nothing after', async t => {

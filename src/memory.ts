@@ -126,7 +126,7 @@ export function cap(text: string, limit = CAP) {
 /** The index of the view's most due pair of sibling lines whose parent is written, or -1.
  * A pair is as due as long ago it ended, in its own line size; equal pairs go oldest first.
  * This is the order of Taelin's rollback push (his recipe, §3.2). */
-export function mostDue(view: readonly Part[], total: number, written: (part: Part) => boolean) {
+function mostDue(view: readonly Part[], total: number, written: (part: Part) => boolean) {
   let best = -1, due = -Infinity;
   for (let j = 0; j + 1 < view.length; j++) {
     const a = view[j], b = view[j + 1];

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cachePayload } from '../src/index.ts';
-import { splitView } from '../src/cache.ts';
 import { hostOf, open, scratch } from './support.ts';
 
 const HOUR = { type: 'ephemeral', ttl: '1h' }, SHORT = { type: 'ephemeral' };
 type Block = Record<string, unknown> & { type: string; text?: string; cache_control?: unknown };
 const text = (text: string, more = {}): Block => ({ type: 'text', text, ...more });
-const view = (lines: number) => splitView(`<chat>\n${Array.from({ length: lines }, (_, i) => `${i}+1|user: m${i}\n`).join('')}</chat>`).map(piece => text(piece));
+/** The blocks of a view of `lines` lines, as a turn gets them. */
+const view = (lines: number) => [...Array.from({ length: Math.floor((lines + 1) / 4) }, (_, k) => text(`${k ? '' : '<chat>\n'}${'0+1|user: m\n'.repeat(k ? 4 : 3)}`)), text(`${'0+1|user: m\n'.repeat((lines + 1) % 4)}</chat>`)];
 type Payload = { system?: Block[] | string; tools?: Block[]; messages: { role: string; content: Block[] | string }[] };
 /** Where the marks are: `system`, a tool's place, or `message.block`. */
 const marks = ({ system, tools = [], messages }: Payload) => [
