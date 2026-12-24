@@ -47,6 +47,9 @@ export function lineWriter({ name, kinds, prompt, model }: Pick<Host, 'name' | '
       ...input.images.flatMap(({ name, image }) => [text(`\n${ref(name)}`), image]),
     ] }];
     const prefix = [system, ...shared.slice(0, -1)].join('\n');
+    // A merge of two short lines can come back nearly as big as both, so a line must also shrink what it replaces.
+    // A line that says what images show may be longer than the names it replaces.
+    const limit = input.images.length ? NODE : Math.min(NODE, bytes(input.source) - 1);
     const tries: string[] = [];
     for (let attempt = 0; attempt < TRIES; attempt++) {
       const warmed = await gate(prefix, signal);
@@ -60,10 +63,8 @@ export function lineWriter({ name, kinds, prompt, model }: Pick<Host, 'name' | '
       const line = reply.text.trim().replace(/^\d+\+\d+\|\s*/, '');
       if (reply.stop || !line) continue;
       tries.push(line);
-      // A merge of two short lines can come back nearly as big as both, so a line must also shrink what it replaces.
-      // A line that says what images show may be longer than the names it replaces.
-      if (bytes(line) <= ACCEPTED && (input.images.length || bytes(line) < bytes(input.source))) break;
-      messages.push({ role: 'assistant', content: [text(line)] }, { role: 'user', content: [text(tooLong(bytes(line), cut(line, NODE)))] });
+      if (bytes(line) <= (limit < NODE ? limit : ACCEPTED)) break;
+      messages.push({ role: 'assistant', content: [text(line)] }, { role: 'user', content: [text(tooLong(bytes(line), limit, cut(line, limit)))] });
     }
     if (!tries.length) throw new Refused(`The model gave no whole line in ${TRIES} tries.`);
     return tries.reduce((a, b) => bytes(a) <= bytes(b) ? a : b);

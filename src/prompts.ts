@@ -95,7 +95,7 @@ ${source}
 </input>`;
 }
 /** Sent back when a line is over the limit; `cut` is the line truncated at the limit. */
-export const tooLong = (size: number, cut: string) => `Too long: your line is ${size} bytes, over the ${NODE}-byte limit. Write
+export const tooLong = (size: number, limit: number, cut: string) => `Too long: your line is ${size} bytes, over the ${limit}-byte limit. Write
 the whole line again for the same <input>, cutting just enough of the
 least valuable items to fit before this cut:
 ${cut}| ← LIMIT`;

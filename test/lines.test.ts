@@ -52,19 +52,13 @@ test('a line over 640 bytes is sent back with its cut; after five the shortest i
   assert.deepEqual([never.line?.length, never.asks.length], [700, 5]);
 });
 
-test('a line no shorter than what it stands for is asked for again', async t => {
-  const memory = open(t, hostOf(scratch(t), ({ part }, { messages }) => part.l && messages.length === 1 ? 'm'.repeat(640) : 'x'.repeat(part.l ? 99 : 318), { merges: 'at once' }));
-  memory.append({ kind: 'user', text: long(0) }); memory.append({ kind: 'user', text: long(1) });
+test('a merge no shorter than the two lines it replaces is asked for again, down to under their size', async t => {
+  const asks: Ask[] = [], memory = open(t, hostOf(scratch(t), (_, ask) => { asks.push(ask); return 'm'.repeat(asks.length === 1 ? 300 : 99); }, { merges: 'at once' }));
+  // 507 bytes each, and 107 once their line breaks are one space.
+  for (let i = 0; i < 2; i++) memory.append({ kind: 'user', text: `${'a'.repeat(99)}${'\n'.repeat(400)}b` });
   await memory.idle();
-  assert.equal(memory.line({ l: 1, i: 0 })?.length, 637, 'two short lines are joined, with no call');
-  const tight = open(t, hostOf(scratch(t), ({ part }, { messages }) => part.l ? 'm'.repeat(messages.length === 1 ? 640 : 99) : 'x'.repeat(part.i ? 320 : 319), { merges: 'at once' }));
-  tight.append({ kind: 'user', text: long(0) }); tight.append({ kind: 'user', text: long(1) });
-  await tight.idle();
-  assert.equal(tight.line({ l: 1, i: 0 })?.length, 640, '319 and 320 bytes and the break are 640');
-  const longer = open(t, hostOf(scratch(t), ({ part }, { messages }) => part.l ? 'm'.repeat(messages.length === 1 ? 640 : 99) : 'x'.repeat(320), { merges: 'at once' }));
-  longer.append({ kind: 'user', text: `${'y'.repeat(634)}z` });
-  await longer.idle();
-  assert.equal(longer.line({ l: 0, i: 0 })?.length, 320);
+  assert.equal(asks.length, 2); assert.equal(memory.line({ l: 1, i: 0 }), 'm'.repeat(99));
+  assert.equal(last(asks[1]), `Too long: your line is 300 bytes, over the 214-byte limit. Write\nthe whole line again for the same <input>, cutting just enough of the\nleast valuable items to fit before this cut:\n${'m'.repeat(214)}| ← LIMIT`);
 });
 
 test('a reply cut off, one that calls a tool and one with no words are no line, and a copied id+n| head is cut from one', async t => {
@@ -127,15 +121,15 @@ test('a first summary that fails lets the next one fill the cache, and an answer
   calls[1].answer(); await settled();
   assert.deepEqual(ids(), [0, 1, 2]);
 });
-for (const changed of [false, true]) test(`a cached view gone cold is filled by one summary again${changed ? ', and so is one under a new system prompt' : ''}`, async t => {
+for (const changed of [false, true]) test(`a cached view ${changed ? 'under a new system prompt' : 'gone cold'} is filled by one summary again`, async t => {
   let system = 'You are Ada.';
   mock.timers.enable({ apis: ['Date'], now: 0 }); t.after(() => mock.timers.reset());
   const { calls, model, ids } = byHand(), memory = open(t, hostOf(scratch(t), undefined, { model, prompt: () => ({ system }) }));
   memory.append({ kind: 'user', text: long(0) }); await settled(); calls[0].answer(); await memory.idle();
-  mock.timers.tick(5 * 60_000);
-  if (changed) system = 'You are Bo.';
+  if (changed) system = 'You are Bo.'; else mock.timers.tick(5 * 60_000);
   memory.append({ kind: 'user', text: long(1) }); memory.append({ kind: 'user', text: long(2) });
   await settled(); assert.deepEqual(ids(), [0, 1]);
+  if (changed) { system = 'You are Cy.'; mock.timers.tick(5 * 60_000); }
   calls[1].answer(); await settled(); assert.deepEqual(ids(), [0, 1, 2]);
 });
 
