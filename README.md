@@ -2,7 +2,7 @@
 
 The memory of a chat that never ends.
 Every message is logged and stays as it was said.
-A model writes each one down as a line of at most 512 bytes, then merges neighbouring lines in pairs, again and again, into a binary tree.
+A model writes each one down as a line of about 512 bytes, then merges neighbouring lines in pairs, again and again, into a binary tree.
 A turn starts on the **view**: the whole chat in up to 128,000 bytes, recent messages a line each and older ones many to a line.
 The model opens any line again with `zoom`, down to the message itself.
 
@@ -34,7 +34,7 @@ const memory = new Memory({
   // The request is a system prompt and messages. Send it with the turns' tools, so that it reads what the turns cached.
   model: async (ask, signal, started) => {
     const answer = await callMyModel(ask, { tools, signal, onFirstToken: started, onPayload: payload => cachePayload(payload, { end: false }) });
-    return { text: answer.text, stop: answer.refused ? 'refused' : answer.outOfTokens ? 'cut off' : answer.calledTool ? 'tool call' : undefined };
+    return { text: answer.text, stop: answer.refused ? 'refused' : answer.outOfTokens || answer.calledTool ? 'unfinished' : undefined };
   },
 });
 
@@ -75,4 +75,5 @@ The toolchain comes from the flake.
 
 ## Licence
 
-[MITNC-1.0](LICENSE), and for what comes from pi-optchat [its MIT licence](LICENSE-pi-optchat).
+[MITNC-1.0](LICENSE), and for the code that comes from pi-optchat [its MIT licence](LICENSE-pi-optchat).
+Neither covers the prompt text adapted from Victor Taelin's recipe: see [the notices](THIRD_PARTY_NOTICES.md).

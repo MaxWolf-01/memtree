@@ -25,6 +25,7 @@
 ## Different on purpose
 
 - A message, or a pair of lines, of up to 640 bytes is its own line; upstream asks for one from 513 on.
-- Merges can wait until a view needs them.
+- Merges can wait until a view needs them, and a view then takes a whole batch at once.
+  Closed in the middle of one, a memory opens in upstream's or a host's earlier code with the merges written so far already in the view.
 - The summaries' own view and how far each batch is stand in `batch.json`, and `view.json` is a bare list, which upstream's versions before 0.13 read too.
 - A line that keeps failing waits longer each time.

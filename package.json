@@ -12,7 +12,8 @@
   "files": [
     "dist",
     "LICENSE",
-    "LICENSE-pi-optchat"
+    "LICENSE-pi-optchat",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "scripts": {
     "check": "tsc && biome lint --error-on-warnings",

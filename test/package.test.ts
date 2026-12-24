@@ -29,8 +29,8 @@ test('the packed library carries both licences, installs with no script run, and
   mkdirSync(project); writeFileSync(join(project, 'package.json'), '{ "type": "module", "private": true }');
   run(project, 'npm', 'install', '--ignore-scripts', join(directory, `memtree-${manifest.version}.tgz`));
   const installed = join(project, 'node_modules/memtree');
-  assert.deepEqual(readdirSync(installed).sort(), ['LICENSE', 'LICENSE-pi-optchat', 'README.md', 'dist', 'package.json']);
-  for (const file of ['LICENSE', 'LICENSE-pi-optchat']) assert.equal(readFileSync(join(installed, file), 'utf8'), read(file));
+  assert.deepEqual(readdirSync(installed).sort(), ['LICENSE', 'LICENSE-pi-optchat', 'README.md', 'THIRD_PARTY_NOTICES.md', 'dist', 'package.json']);
+  for (const file of ['LICENSE', 'LICENSE-pi-optchat', 'THIRD_PARTY_NOTICES.md']) assert.equal(readFileSync(join(installed, file), 'utf8'), read(file));
   assert.match(read('LICENSE-pi-optchat'), /MIT License\n\nCopyright \(c\) 2026 Jonas Silva\n\nPermission is hereby granted[\s\S]*THE SOFTWARE IS PROVIDED "AS IS"/);
 
   writeFileSync(join(project, 'turn.ts'), `
