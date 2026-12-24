@@ -4,3 +4,4 @@ coverage/
 *.tgz
 .test.log
 .direnv/
+.upstream

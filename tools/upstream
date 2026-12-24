@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() { cat <<'H'
+usage: tools/upstream [REPOSITORY]
+
+Fetches the history of pi-optchat's src/core into refs/upstream/core and lists its commits since the baseline in UPSTREAM.md.
+REPOSITORY is where pi-optchat is read from, a URL or a path, at its HEAD; GitHub by default.
+Keeps its copy of pi-optchat in .upstream/, and changes no branch and no other file here.
+H
+}
+case "${1:-}" in -h|--help) usage; exit 0;; -*) usage >&2; exit 2;; esac
+[ $# -le 1 ] || { usage >&2; exit 2; }
+cd "$(dirname "$0")/.."
+baseline=$(sed -n 's/^\*\*Baseline\*\*: `\([0-9a-f]\{40\}\)`.*/\1/p' UPSTREAM.md)
+[ -n "$baseline" ] || { echo "error: UPSTREAM.md has no line '**Baseline**: \`<commit>\`'" >&2; exit 1; }
+
+git init --quiet .upstream
+git -C .upstream fetch --quiet "${1:-https://github.com/jonaslsaa/pi-optchat.git}" HEAD
+git -C .upstream checkout --quiet --detach FETCH_HEAD
+core=$(git -C .upstream subtree split --quiet --prefix=src/core)
+git fetch --quiet --force ./.upstream "$core:refs/upstream/core"
+git merge-base --is-ancestor "$baseline" "$core" || { echo "error: the baseline $baseline is not in the history of $core: upstream's history was rewritten" >&2; exit 1; }
+
+echo "refs/upstream/core is $core, of pi-optchat $(git -C .upstream log -1 --format='%h (%s)')"
+if [ "$baseline" = "$core" ]; then echo "nothing new since the baseline"; exit 0; fi
+git --no-pager log --reverse --format='%h %cs %s' --stat=100 "$baseline..$core"
