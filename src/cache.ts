@@ -66,7 +66,7 @@ export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOpt
 /** The last block of the last non-system message that can carry a mark (thinking blocks can't).
  * The mark sits on the block, not at the top level: a top-level mark defaults to 5 minutes, and Anthropic refuses one whose lifetime
  * differs from that of a mark on the same block.
- * Pi may end the request with an empty system message carrying settings; it holds nothing to cache. */
+ * An agent such as pi may end the request with an empty system message carrying settings, which holds nothing to cache. */
 function endBlock(messages: Record<string, unknown>[]) {
   // The message that holds the view is one.
   const message = messages.findLast(m => m.role !== 'system')!;

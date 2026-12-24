@@ -16,7 +16,7 @@ export interface Store {
   /** Refuses, writing nothing, if someone else appended since this store loaded. */
   append(entry: Entry): void;
   appendNode(node: Part & Node): void;
-  /** `view` is the list of lines that pi-optchat and the hosts' earlier code read too; `batch` is what only this library reads. */
+  /** `view` is the list of lines, which pi-optchat reads too; `batch` is what only this library reads. */
   saveView(view: string, batch: string): void;
   /** For a host that logs images. */
   images?: ImageStore;

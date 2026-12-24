@@ -14,39 +14,6 @@ export interface Writes {
   replace(file: string, data: string | Uint8Array): void;
 }
 
-function atomicWrite(file: string, data: string | Uint8Array) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const temporary = `${file}.${process.pid}.tmp`, fd = openSync(temporary, 'w', 0o600);
-  try { writeFileSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(temporary, file);
-  const parent = openSync(dirname(file), 'r');
-  try { fsyncSync(parent); } finally { closeSync(parent); }
-}
-const otherWriter = (file: string) => new Error(`Another process wrote ${file}: one process writes a memory. Nothing was written.`);
-function appendLine(file: string, line: string, size?: number) {
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const fd = openSync(file, 'a+', 0o600);
-  try {
-    const length = fstatSync(fd).size, last = Buffer.alloc(1);
-    if (size !== undefined && length !== size) throw otherWriter(file);
-    const torn = length > 0 && readSync(fd, last, 0, 1, length - 1) === 1 && last[0] !== 0x0a;
-    const data = Buffer.from(`${torn ? '\n' : ''}${line}\n`);
-    // A write cut short is undone, so the file keeps the size the next append expects.
-    // If the undo fails too, the write's own error is still the one thrown.
-    try { if (writeSync(fd, data) !== data.length) throw new Error(`Incomplete write: ${file}`); }
-    catch (error) { try { truncateSync(file, length); } catch {} throw error; }
-    fsyncSync(fd);
-    return length + data.length;
-  } finally { closeSync(fd); }
-}
-const disk: Writes = { append: appendLine, replace: atomicWrite };
-
-const MIMES = new Map<string, Mime>((Object.keys(EXTENSIONS) as Mime[]).map(mime => [EXTENSIONS[mime], mime]));
-const pad = (n: number) => String(n).padStart(2, '0');
-/** The file of the local day, which splits a log only to keep its files small. */
-const today = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.jsonl`;
-const logs = (dir: string) => existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.jsonl')).sort().map(name => join(dir, name)) : [];
-
 /** Memory as files in one directory:
  * - `main/<day>.jsonl`: the messages, one a line, `{i, kind, text, date, size}` and the host's own fields
  * - `tree/<day>.jsonl`: the lines written, `{l, i, text, size}`
@@ -104,3 +71,36 @@ export function files(directory: string, { writes = disk, warn = console.error }
     },
   };
 }
+
+function atomicWrite(file: string, data: string | Uint8Array) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.${process.pid}.tmp`, fd = openSync(temporary, 'w', 0o600);
+  try { writeFileSync(fd, data); fsyncSync(fd); } finally { closeSync(fd); }
+  renameSync(temporary, file);
+  const parent = openSync(dirname(file), 'r');
+  try { fsyncSync(parent); } finally { closeSync(parent); }
+}
+const otherWriter = (file: string) => new Error(`Another process wrote ${file}: one process writes a memory. Nothing was written.`);
+function appendLine(file: string, line: string, size?: number) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const fd = openSync(file, 'a+', 0o600);
+  try {
+    const length = fstatSync(fd).size, last = Buffer.alloc(1);
+    if (size !== undefined && length !== size) throw otherWriter(file);
+    const torn = length > 0 && readSync(fd, last, 0, 1, length - 1) === 1 && last[0] !== 0x0a;
+    const data = Buffer.from(`${torn ? '\n' : ''}${line}\n`);
+    // A write cut short is undone, so the file keeps the size the next append expects.
+    // If the undo fails too, the write's own error is still the one thrown.
+    try { if (writeSync(fd, data) !== data.length) throw new Error(`Incomplete write: ${file}`); }
+    catch (error) { try { truncateSync(file, length); } catch {} throw error; }
+    fsyncSync(fd);
+    return length + data.length;
+  } finally { closeSync(fd); }
+}
+const disk: Writes = { append: appendLine, replace: atomicWrite };
+
+const MIMES = new Map<string, Mime>((Object.keys(EXTENSIONS) as Mime[]).map(mime => [EXTENSIONS[mime], mime]));
+const pad = (n: number) => String(n).padStart(2, '0');
+/** The file of the local day, which splits a log only to keep its files small. */
+const today = (date = new Date()) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.jsonl`;
+const logs = (dir: string) => existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.jsonl')).sort().map(name => join(dir, name)) : [];
