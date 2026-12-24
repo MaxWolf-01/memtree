@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import type { Ask, Image } from '../src/index.ts';
@@ -67,4 +67,19 @@ test('a short message whose images the model refuses is its own line', async t =
   const ref = await memory.keep(image('refused'));
   memory.append({ kind: 'user', text: ref }); await memory.idle();
   assert.equal(memory.line({ l: 0, i: 0 }), `user: ${ref}`);
+});
+test('a memory that closes on a third try with images does not try without them', async t => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 }); t.after(() => mock.timers.reset());
+  let calls = 0;
+  const memory = open(t, hostOf(scratch(t), () => { if (++calls < 3) throw new Error('down'); return calls === 3 ? new Promise<never>(() => {}) : 'late'; }, { retryMs: [1000, 1000] }));
+  memory.append({ kind: 'user', text: await memory.keep(image('kite')) }); await memory.idle();
+  for (let k = 0; k < 2; k++) { mock.timers.tick(1000); await settled(); }
+  assert.equal(calls, 3); await memory.close();
+  assert.equal(calls, 3);
+});
+test('a closed memory keeps no image, nor one it was still shrinking', async t => {
+  const directory = scratch(t), shrunk = Promise.withResolvers<undefined>(), memory = open(t, hostOf(directory, undefined, { shrink: () => shrunk.promise }));
+  const keeping = memory.keep(image('large')); await memory.close(); shrunk.resolve(undefined);
+  await assert.rejects(keeping, /Memory is closed/); await assert.rejects(memory.keep(image('later')), /Memory is closed/);
+  assert.ok(!existsSync(join(directory, 'images')));
 });

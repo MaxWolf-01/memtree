@@ -245,8 +245,7 @@ export class Memory<K extends string = string> {
 
   /** Logs a message, on disk when it returns, and gives its id. */
   append(message: Message<K>): number {
-    if (!this.writes) throw new Error('This memory was opened for reading.');
-    if (this.closed.signal.aborted) throw new Error('Memory is closed.');
+    this.writable();
     if (!Object.hasOwn(this.host.kinds, message.kind)) throw new Error(`No kind of message is called ${message.kind}.`);
     const entry = this.measured({ ...message, i: this.log.length, date: message.date ?? new Date().toISOString() } as Logged<K>);
     this.host.store.append(entry);
@@ -257,9 +256,14 @@ export class Memory<K extends string = string> {
   }
   /** Keeps an image, and gives the ref to put in the text of the message that holds it. */
   async keep(image: Image): Promise<string> {
-    const { store: { images }, shrink = async () => undefined } = this.host;
+    this.writable();
+    const { store: { images }, shrink } = this.host;
     if (!images) throw new Error('This store keeps no images.');
-    return ref(await keepImage(images, image, shrink));
+    return ref(await keepImage(images, image, async image => {
+      const small = await shrink?.(image);
+      this.writable();
+      return small;
+    }));
   }
   /** The kept images a text names, such as a page of `zoom`. */
   images(text: string): Image[] { return namedImages(this.host.store.images, text).map(({ image }) => image); }
@@ -309,7 +313,7 @@ export class Memory<K extends string = string> {
     for (const part of this.view) view.push(part);
     view.fit(this.log.length);
     const lines = view.parts.filter(p => this.node(p)).map(p => this.show(p));
-    for (let size = view.size; size > budget;) size -= bytes(lines.shift()!) + 1;
+    for (let size = view.size; size > budget && lines.length;) size -= bytes(lines.shift()!) + 1;
     return lines.join('\n');
   }
 
@@ -325,6 +329,11 @@ export class Memory<K extends string = string> {
   async close() {
     this.closed.abort(); clearTimeout(this.retry); this.changed();
     await Promise.allSettled(this.busy.values());
+  }
+
+  private writable() {
+    if (!this.writes) throw new Error('This memory was opened for reading.');
+    if (this.closed.signal.aborted) throw new Error('Memory is closed.');
   }
 
   // ---- loading and saving ----
@@ -366,7 +375,7 @@ export class Memory<K extends string = string> {
     if (!chat) { this.warn('Worked the view out again: the saved one does not match the log.'); return 0; }
     for (const part of chat) this.chat.push(part);
     const covered = chat.length ? end(chat.at(-1)!) : 0;
-    // A host gone back to its earlier code has moved the view on without the batch.
+    // Code that knows no batch.json, such as pi-optchat, may have moved the view on without it.
     const own = parse(batch), current = object(own) && own.of === view ? own : undefined, summaries = this.tiling(current?.summaries);
     if (current && summaries && (summaries.length ? end(summaries.at(-1)!) : 0) === covered) {
       for (const part of summaries) this.summaries.push(part);
@@ -617,9 +626,11 @@ export class Memory<K extends string = string> {
   }
 }
 
+/** What a memory opened for reading still does. */
+export type Reader<K extends string = string> = Omit<Memory<K>, 'append' | 'keep'>;
 /** The memory as it stands, for a command line or another process: it creates nothing, writes nothing and needs no lock, so the
  * process that holds the memory may keep writing. */
-export function readMemory<K extends string>(host: Pick<Host<K>, 'store' | 'kinds' | 'head' | 'budget' | 'merges' | 'warn'>) {
+export function readMemory<K extends string>(host: Pick<Host<K>, 'store' | 'kinds' | 'head' | 'budget' | 'merges' | 'warn'>): Reader<K> {
   // Reading writes no line, so what only a line needs is never asked for.
-  return new Memory<K>(host as Host<K>, false);
+  return new Memory<K>(host as Host<K>, false) as Reader<K>;
 }

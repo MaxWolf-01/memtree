@@ -88,7 +88,7 @@ test("a tool result's request holds the call it answers, and shows the lines aro
   memory.append({ kind: 'tool', text: 'read a.ts' }); memory.append({ kind: 'tool', text: 'grep b' });
   await settled();
   memory.append({ kind: 'echo', text: `read: ${long('')}` }); memory.append({ kind: 'echo', text: `other: ${long('')}` });
-  await memory.append({ kind: 'user', text: 'x' }); await settled(); await settled();
+  memory.append({ kind: 'user', text: 'x' }); await settled(); await settled();
   const [, read, other] = tasks;
   assert.match(read.task, /<call> is the tool call that message 3 answers \(message 1, .*\n<call>\ntool: read a\.ts\n<\/call>/);
   assert.doesNotMatch(other.task, /<call>/, "a result that does not start with the call's name");
@@ -167,4 +167,10 @@ test('messages that failed and wait keep no later message from its line', async 
   await memory.idle(); down = false;
   memory.append({ kind: 'user', text: long(8) }); await memory.idle();
   assert.equal(memory.line({ l: 0, i: 8 }), 'a line'); assert.equal(memory.status.failing, 8);
+});
+test('a line that comes back too long as the memory closes is not asked for again', async t => {
+  let calls = 0, closed: Promise<void> | undefined;
+  const memory = open(t, hostOf(scratch(t), undefined, { model: async () => { calls++; closed = memory.close(); return { text: 'x'.repeat(900) }; } }));
+  memory.append({ kind: 'user', text: long(0) }); await settled(); await closed;
+  assert.equal(calls, 1);
 });

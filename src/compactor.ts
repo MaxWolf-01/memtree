@@ -11,11 +11,11 @@ const TRIES = 5;
 function primeFirst() {
   const warm = new Map<string, number | Promise<void>>();
   return async (prefix: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
     const priming = () => { for (const [k, state] of warm) if (typeof state !== 'number' && prefix.startsWith(k)) return state; };
     for (let state = warm.get(prefix) ?? priming(); state !== undefined; state = warm.get(prefix) ?? priming()) {
       if (typeof state === 'number') { if (Date.now() - state < WARM_MS) break; warm.delete(prefix); continue; }
       // A cancelled waiter leaves at once instead of waiting for someone else's primer.
-      signal.throwIfAborted();
       const { promise: aborted, resolve: wake } = Promise.withResolvers<void>(), abort = () => wake();
       signal.addEventListener('abort', abort, { once: true });
       await Promise.race([state, aborted]);

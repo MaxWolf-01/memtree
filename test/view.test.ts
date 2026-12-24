@@ -243,12 +243,15 @@ test('a reader shows the view of the memory that is held, writes nothing, and fo
   const reader = readMemory({ ...host, model: async () => { asked++; return { text: 'x' }; } } as typeof host);
   assert.equal(reader.render(), memory.render());
   assert.equal((await reader.turn()).missing, 1);
+  // @ts-expect-error: a reader has none.
   assert.throws(() => reader.append({ kind: 'user', text: 'x' }), /opened for reading/);
+  // @ts-expect-error: nor this.
+  await assert.rejects(reader.keep({ type: 'image', data: 'eA==', mimeType: 'image/png' }), /opened for reading/);
   await reader.idle(); await settled(); assert.deepEqual(files(), before); assert.equal(asked, 0);
   const empty = scratch(t); await readMemory(hostOf(empty)).close(); assert.deepEqual(readdirSync(empty), []);
-  for (const budget of [3000, 1000, 300, 0]) {
+  for (const budget of [3000, 1000, 300, 0, -1]) {
     const lines = reader.fold(budget).split('\n').filter(Boolean);
-    assert.ok(lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0) <= budget);
+    assert.ok(lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0) <= Math.max(0, budget));
     if (budget >= 1000) assert.match(lines[0], /^0\+/, 'merged further');
     if (lines.length) { const [id, n] = lines.at(-1)!.split(/[+|]/).map(Number); assert.equal(id + n, 40, 'the newest stays'); }
   }
