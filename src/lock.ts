@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -12,6 +12,7 @@ const LONGEST = 103;
 export async function lock(directory: string, holder: string): Promise<() => Promise<void>> {
   const path = join(directory, 'lock.sock');
   if (Buffer.byteLength(path) > LONGEST) throw new Error(`The path of the lock is over ${LONGEST} bytes, too long for a socket: ${path}`);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
   const server = createServer(socket => { socket.on('error', () => socket.destroy()); socket.end(holder); });
   const listen = () => new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -25,7 +26,9 @@ export async function lock(directory: string, holder: string): Promise<() => Pro
     const owner = await askHolder(path);
     if (owner !== undefined) throw new Error(`The memory in ${directory} is held by ${owner}`);
     // Nothing answered, so the socket outlived its process, unless another process just replaced it.
-    if (statSync(path).ino !== before.ino) throw new Error(`The lock ${path} changed hands. Try again.`);
+    // A new file can be given the number of one just removed, so its time tells them apart.
+    const now = statSync(path);
+    if (now.ino !== before.ino || now.ctimeMs !== before.ctimeMs) throw new Error(`The lock ${path} changed hands. Try again.`);
     unlinkSync(path);
     await listen();
   }

@@ -10,7 +10,7 @@ import { lock } from '../src/index.ts';
 import { scratch } from './support.ts';
 
 test('one process holds a memory: the next is told by whom, and can hold it once it is let go', async t => {
-  const directory = scratch(t), release = await lock(directory, 'Ada, process 7');
+  const directory = join(scratch(t), 'made for it'), release = await lock(directory, 'Ada, process 7');
   const socket = statSync(join(directory, 'lock.sock'));
   assert.ok(socket.isSocket(), 'the name pi-optchat locks by'); assert.equal(socket.mode & 0o777, 0o600);
   await assert.rejects(lock(directory, 'Bo'), { message: `The memory in ${directory} is held by Ada, process 7` });
@@ -48,13 +48,14 @@ test('what is no lock is never removed, and a path no socket can have is refused
   await assert.rejects(lock(directory, 'Bo'), /is not a lock\. Move it away/); assert.ok(existsSync(file));
   const deep = join(directory, 'd'.repeat(100)); mkdirSync(deep);
   await assert.rejects(lock(deep, 'Bo'), /too long for a socket/);
-  await assert.rejects(lock(join(directory, 'missing'), 'Bo'), { code: /EACCES|ENOENT/ });
 });
 test('a socket this process may not ask is not taken for one left behind', { skip: process.getuid?.() === 0 && 'root may ask any' }, async t => {
   const directory = scratch(t), release = await lock(directory, 'Ada');
   chmodSync(join(directory, 'lock.sock'), 0);
   await assert.rejects(lock(directory, 'Bo'), { code: 'EACCES' });
   await release();
+  chmodSync(directory, 0o500);
+  await assert.rejects(lock(directory, 'Bo'), { code: 'EACCES' }, 'nor is a directory it may not write in');
 });
 test('a lock another process took meanwhile is left alone', async t => {
   const directory = scratch(t), file = join(directory, 'lock.sock');
@@ -62,6 +63,6 @@ test('a lock another process took meanwhile is left alone', async t => {
   await once(child, 'exit');
   const stale = lstatSync(file);
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  t.mock.method(fs, 'statSync', (() => ({ ino: stale.ino + 1 })) as never); syncBuiltinESMExports();
+  t.mock.method(fs, 'statSync', (() => ({ ino: stale.ino, ctimeMs: stale.ctimeMs + 1 })) as never); syncBuiltinESMExports();
   await assert.rejects(lock(directory, 'Bo'), /changed hands/); assert.equal(lstatSync(file).ino, stale.ino);
 });

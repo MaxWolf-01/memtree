@@ -39,7 +39,7 @@ const host: Host<'user' | 'talk'> = {
   name: 'Ada', store: files('memory'), kinds: { user: 'the words of the user', talk: 'replies' },
   prompt: () => ({ system: 'You are Ada.' }), model: async () => ({ text: 'user: a long story' }),
 };
-const release = await lock('.', 'turn.ts'), memory = new Memory(host);
+const release = await lock('memory', 'turn.ts'), memory = new Memory(host);
 memory.append({ kind: 'user', text: 'story '.repeat(200) });
 const now = memory.append({ kind: 'user', text: 'and then?' });
 console.log(JSON.stringify(await memory.turn({ carries: [now] })));
