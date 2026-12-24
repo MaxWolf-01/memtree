@@ -70,6 +70,15 @@ test("merged at once, up to 8 lines are written at a time, in the order their co
   await settled(); assert.equal(started.length, 1 + 8);
   for (let k = 1; k < release.length; k++) { release[k](); await settled(); }
   assert.equal(started.join(' '), '0:0 0:1 0:2 0:3 0:4 0:5 0:6 0:7 0:8 1:0 0:9 1:1 0:10 1:2 0:11 1:3 0:12 1:4 2:0 1:5 2:1 2:2 3:0');
+
+  // Two lines answered together leave room for the message after them and for their merge, which ends where its context does.
+  started.length = release.length = 0;
+  const tied = open(t, hostOf(scratch(t), ({ part }) => new Promise<string>(resolve => { started.push(`${part.l}:${part.i}`); release.push(() => resolve('x'.repeat(400))); }), { merges: 'at once' }));
+  tied.append({ kind: 'user', text: long(0) }); await settled(); release[0](); await tied.idle();
+  tied.append({ kind: 'user', text: long(1) }); await settled(); release[1](); await settled(); release[2](); await tied.idle();
+  for (let i = 2; i <= 12; i++) tied.append({ kind: 'user', text: long(i) });
+  await settled(); started.length = 0; release.at(-1)!(); release.at(-2)!(); await settled();
+  assert.deepEqual(started, ['1:4', '0:10']);
 });
 
 test('a saved view is taken as it is, and worked out again only where it does not tile the log', async t => {
@@ -186,6 +195,12 @@ test('progress counts against the largest backlog since it was last empty, and t
   assert.ok(changes > before);
   assert.deepEqual([memory.status.done, memory.status.total], [0, 0]);
   assert.deepEqual(lines, ['0:1 line 1', '0:0 line 0', '0:2 line 2']);
+});
+
+test('a host that fails at the news of a change loses no message and logs none twice', async t => {
+  const warnings: string[] = [], memory = open(t, hostOf(scratch(t), undefined, { onChange: () => { throw new Error('the page is gone'); }, warn: text => warnings.push(text) }));
+  assert.equal(memory.append({ kind: 'user', text: long(0) }), 0); await memory.idle();
+  assert.equal(memory.line({ l: 0, i: 0 }), 'a line'); assert.match(warnings[0], /the page is gone/);
 });
 
 test('a view that cannot be saved only warns', async t => {

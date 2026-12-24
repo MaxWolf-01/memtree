@@ -516,8 +516,7 @@ export class Memory<K extends string = string> {
     }
     if (!this.failures.size) this.error = undefined;
     if (this.fit()) this.save();
-    // The line stands whatever the host makes of it.
-    try { this.host.onLine?.(part, text); } catch (error) { this.host.warn?.(`onLine threw for line ${label(part)}: ${messageOf(error)}`); }
+    this.tell(() => this.host.onLine?.(part, text));
   }
   private async compress(part: Part): Promise<string> {
     const halves = [2 * part.i, 2 * part.i + 1].map(i => this.line({ l: part.l - 1, i }) ?? UNWRITTEN);
@@ -527,10 +526,11 @@ export class Memory<K extends string = string> {
     if (short && !images.length) return whole;
     const input = { context: this.context(part), source, part, call: part.l ? undefined : this.callOf(part.i), images };
     try {
-      return await this.write(input, this.closed.signal).catch(error => {
-        // The provider may be refusing the images, which every try would send again.
+      return await this.write(input, this.closed.signal).catch(async error => {
+        // The provider may be refusing the images, which every try would send again. If this fails too, it is down, and they are sent again later.
         if (!images.length || error instanceof Refused || (this.failures.get(key(part))?.tries ?? 0) < IMAGE_FAILURES) throw error;
-        return short ? whole : this.write({ ...input, images: [] }, this.closed.signal);
+        const line = await this.write({ ...input, images: [] }, this.closed.signal);
+        return short ? whole : line;
       });
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -596,7 +596,9 @@ export class Memory<K extends string = string> {
 
   /** Nothing is being written, nothing can start, and something failed: only a retry can go on. */
   private get stalled() { return !this.writes || (!this.busy.size && !this.scheduled && this.failures.size > 0); }
-  private changed() { for (const wake of [...this.waiters]) wake(); this.host.onChange?.(); }
+  private changed() { for (const wake of [...this.waiters]) wake(); this.tell(() => this.host.onChange?.()); }
+  /** What was logged or written stands, whatever the host makes of it. */
+  private tell(host: () => void) { try { host(); } catch (error) { this.host.warn?.(`The host failed at the news from its memory: ${messageOf(error)}`); } }
   private until(done: () => boolean, signal?: AbortSignal) {
     const over = AbortSignal.any([this.closed.signal, ...signal ? [signal] : []]);
     return new Promise<void>((resolve, reject) => {

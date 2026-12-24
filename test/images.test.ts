@@ -53,8 +53,15 @@ for (const [what, text, line] of [['long', long(''), 'user: a line without the i
     memory.append({ kind: 'user', text: ref + text }); await memory.idle();
     for (let k = 0; k < 2; k++) { assert.equal(memory.line({ l: 0, i: 0 }), undefined); mock.timers.tick(1000); await settled(); await memory.idle(); }
     assert.equal(memory.line({ l: 0, i: 0 }), line ?? `user: ${ref}`);
-    assert.deepEqual(sent, [true, true, true, ...line ? [false] : []]);
+    assert.deepEqual(sent, [true, true, true, false]);
   });
+test('a provider that is down costs no message the line of its images', async t => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 }); t.after(() => mock.timers.reset());
+  const memory = open(t, hostOf(scratch(t), () => { if (Date.now() < 60_000) throw new Error('overloaded'); return 'user: a red kite'; }));
+  memory.append({ kind: 'user', text: await memory.keep(image('kite')) }); await memory.idle();
+  for (let k = 0; k < 9; k++) { mock.timers.tick(10_000); await settled(); await memory.idle(); }
+  assert.equal(memory.line({ l: 0, i: 0 }), 'user: a red kite');
+});
 test('a short message whose images the model refuses is its own line', async t => {
   const memory = open(t, hostOf(scratch(t), () => ({ text: '', stop: 'refused' as const })));
   const ref = await memory.keep(image('refused'));
