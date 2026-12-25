@@ -125,6 +125,22 @@ export function cap(text: string, limit = CAP) {
   const tail = text.slice(LOW.test(text[text.length - half]) ? text.length - half + 1 : text.length - half);
   return head + notice(text.length - head.length - tail.length) + tail;
 }
+/** Up to `limit` characters of `text` from `offset`, at most PAGE, and a line saying which they are and where the next page starts.
+ * Without an `offset`, a text that fits is given as it is.
+ * `what` names the text in a refusal.
+ * Never splits a character: a page starts on a pair's first half and ends after its second. */
+export function pageOf(text: string, what: string, offset?: number, limit = PAGE): string {
+  const page = Math.min(limit, PAGE);
+  if (!count(page) || page < 1) throw new MemoryError('limit must be a positive integer.');
+  if (offset === undefined && text.length <= page) return text;
+  if (offset !== undefined && (!count(offset) || offset >= Math.max(1, text.length)))
+    throw new MemoryError(`${what} has ${text.length} characters; offset must be 0 to ${Math.max(0, text.length - 1)}.`);
+  const from = (offset ?? 0) - (LOW.test(text[offset ?? 0] ?? '') ? 1 : 0);
+  let to = Math.min(text.length, from + page);
+  // A page of one half takes the whole pair, so the next offset always moves forward.
+  if (to < text.length && HIGH.test(text[to - 1])) to += to - 1 === from ? 1 : -1;
+  return `${text.slice(from, to)}\n[showing characters ${from}-${to} of ${text.length}${to < text.length ? `; next page: offset ${to}` : ''}]`;
+}
 
 /** The index of the view's most due pair of sibling lines whose parent is written, or -1.
  * A pair is as due as long ago it ended, in its own line size; equal pairs go oldest first.
@@ -580,19 +596,10 @@ export class Memory<K extends string = string> {
   private head(entry: Logged<K>) { return this.host.head?.(entry) ?? entry.kind; }
   private leaf(entry: Logged<K>) { return `${this.head(entry)}: ${entry.text}`; }
   private copiesMemory({ kind, text }: Entry): boolean { return (kind === 'tool' || kind === 'echo') && /^(zoom|search)[ :]/.test(text); }
-  /** Never splits a character: a page starts on a pair's first half and ends after its second. */
   private page(id: number, offset?: number, limit = PAGE) {
-    const entry = this.log[id], { text } = entry, page = Math.min(limit, PAGE), n = (count: number) => count.toLocaleString('en-US');
-    if (!count(page) || page < 1) throw new MemoryError('limit must be a positive integer.');
-    if (offset === undefined && text.length <= page) return `${id}+1|${this.leaf(entry)}`;
-    if (offset !== undefined && (!count(offset) || offset >= Math.max(1, text.length)))
-      throw new MemoryError(`Message ${id} has ${text.length} characters; offset must be 0 to ${Math.max(0, text.length - 1)}.`);
-    const from = (offset ?? 0) - (LOW.test(text[offset ?? 0] ?? '') ? 1 : 0);
-    let to = Math.min(text.length, from + page);
-    // A page of one half takes the whole pair, so the next offset always moves forward.
-    if (to < text.length && HIGH.test(text[to - 1])) to += to - 1 === from ? 1 : -1;
-    const hint = text.length <= PAGE ? `\n[note: this message is only ${n(text.length)} characters and fits in one zoom; offset/limit are for messages over ${n(PAGE)}]` : '';
-    return `${id}+1|${this.head(entry)}: ${text.slice(from, to)}\n[showing characters ${from}-${to} of ${text.length}${to < text.length ? `; next page: offset ${to}` : ''}]${hint}`;
+    const entry = this.log[id], { text } = entry, page = pageOf(text, `Message ${id}`, offset, limit), n = (count: number) => count.toLocaleString('en-US');
+    const needless = text.length <= PAGE && (offset !== undefined || text.length > limit);
+    return `${id}+1|${this.head(entry)}: ${page}${needless ? `\n[note: this message is only ${n(text.length)} characters and fits in one zoom; offset/limit are for messages over ${n(PAGE)}]` : ''}`;
   }
   /** The largest lines that cover the chat, oldest first: one per power of two in the message count. */
   private roots() {
