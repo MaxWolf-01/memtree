@@ -8,7 +8,7 @@ import { EXTENSIONS, type Mime, type Saved, type Store } from './store.ts';
  * Each makes the directories on the way and is on disk when it returns. */
 export interface Writes {
   /** Adds `line` and its newline, and returns the file's new size.
-   * With `size`, throws and writes nothing unless the file has that size, 0 for one that is not there.
+   * With `size`, throws an `OtherWriterError` and writes nothing unless the file has that size, 0 for one that is not there.
    * A last line left without its newline is ended first. */
   append(file: string, line: string, size?: number): number;
   /** Puts `data` in place of what was there, whole or not at all. */

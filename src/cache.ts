@@ -65,8 +65,12 @@ export function cachePayload(payload: unknown, { end: markEnd = true, changing =
   if (!record(payload) || !Array.isArray(payload.messages) || !payload.messages.every(record)) return payload;
   const messages = payload.messages;
   const mark = markOf(payload, messages);
-  const view = messages.values().map(viewBlocks).find(blocks => blocks.length);
-  if (!view) return payload;
+  let view: Record<string, unknown>[] = [];
+  for (const message of messages) {
+    view = viewBlocks(message);
+    if (view.length) break;
+  }
+  if (!view.length) return payload;
   if (typeof payload.system === 'string' && payload.system) payload.system = [{ type: 'text', text: payload.system }];
   for (const section of [payload.system, payload.tools, messages, ...messages.map(m => m.content)])
     if (Array.isArray(section)) for (const item of section) if (record(item)) delete item.cache_control;

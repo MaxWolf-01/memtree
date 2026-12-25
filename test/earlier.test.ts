@@ -76,15 +76,19 @@ for (const [name, { earlier, fields, kinds, head }] of Object.entries(HOSTS))
     assert.deepEqual(warnings, []);
   });
 
-test('a memory memtree 0.1.0 wrote opens with every message as it was and its view the same byte for byte', t => {
+test('a memory memtree 0.1.0 wrote opens with every message as it was and its view the same byte for byte, and its next summary reads the view the last one did', async t => {
   const directory = scratch(t), written = new URL('written/memtree-0.1.0', import.meta.url);
   cpSync(written, directory, { recursive: true });
   // 0.1.0 wrote its own view beside the memory.
-  const view = readFileSync(join(directory, 'view.txt'), 'utf8'), host = hostOf(directory, undefined, { budget: BUDGET });
-  for (const memory of [readMemory(host), open(t, host)]) {
-    assert.equal(memory.render(), view);
-    assert.deepEqual(memory.entries, linesIn(join(directory, 'main')).split('\n').filter(Boolean).map(line => JSON.parse(line) as object));
+  const view = readFileSync(join(directory, 'view.txt'), 'utf8'), read: string[] = [];
+  const host = hostOf(directory, asked => { read.push(asked.view); return 'a line'; }, { budget: 6000 });
+  const { summaries } = JSON.parse(readFileSync(join(directory, 'batch.json'), 'utf8')) as { summaries: [number, number][] }, memory = open(t, host);
+  for (const opened of [readMemory(host), memory]) {
+    assert.equal(opened.render(), view);
+    assert.deepEqual(opened.entries, linesIn(join(directory, 'main')).split('\n').filter(Boolean).map(line => JSON.parse(line) as object));
   }
+  memory.append({ kind: 'user', text: long('new') }); await memory.idle();
+  assert.deepEqual(read[0].match(/^\d+\+\d+(?=\|)/gm), summaries.map(([l, i]) => `${i * 2 ** l}+${2 ** l}`));
 });
 
 test("over a fixed log the view is pi-optchat 0.16.1's byte for byte, and so is what each summary reads", async t => {
