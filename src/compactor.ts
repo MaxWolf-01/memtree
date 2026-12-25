@@ -55,7 +55,7 @@ export function lineWriter({ name, kinds, prompt, model }: Pick<Host, 'name' | '
       const warmed = await gate(prefix, signal);
       let reply: Reply;
       try {
-        reply = await model({ system, messages: [...messages] }, signal, () => warmed(true));
+        reply = await model({ part: input.part, system, messages: [...messages] }, signal, () => warmed(true));
         warmed(true);
       } finally { warmed(false); }
       if (reply.stop === 'refused') throw new Refused(reply.text || 'The model refused.');

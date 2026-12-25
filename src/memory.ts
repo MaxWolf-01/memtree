@@ -36,8 +36,8 @@ export interface Host<K extends string = string> {
   warn?: (problem: string) => void;
 }
 
-/** A request for a line, to send with the turns' tools, so that it reads what the turns cached. */
-export interface Ask { system: string; messages: { role: 'user' | 'assistant'; content: Block[] }[] }
+/** A request for the line `part`: `system` and `messages` are what to send, with the turns' tools, so that it reads what the turns cached. */
+export interface Ask { part: Part; system: string; messages: { role: 'user' | 'assistant'; content: Block[] }[] }
 export type Block = { type: 'text'; text: string } | Image;
 /** What the model answered, and why that is no whole line, if it is none: `unfinished` where it ran out of tokens or called a tool,
  * `refused` where the model or the provider's filter did, in which case asking again would give the same. */

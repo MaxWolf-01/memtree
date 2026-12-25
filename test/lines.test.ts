@@ -42,6 +42,12 @@ test("a request sends the turns' system prompt, then the guide with the host's k
   assert.doesNotMatch(JSON.stringify(asks), /OptChat/);
 });
 
+test('a request names the line it is for, also when it is asked again', async t => {
+  const parts: Ask['part'][] = [], memory = open(t, hostOf(scratch(t), (_, ask) => { parts.push(ask.part); return 'x'.repeat(parts.length === 1 ? 700 : 400); }, { merges: 'at once' }));
+  for (let i = 0; i < 4; i++) { memory.append({ kind: 'user', text: long(i) }); await memory.idle(); }
+  assert.deepEqual(parts, [[0, 0], [0, 0], [0, 1], [1, 0], [0, 2], [0, 3], [1, 1], [2, 0]].map(([l, i]) => ({ l, i })));
+});
+
 test('a line over 640 bytes is sent back with its cut; after five the shortest is kept', async t => {
   const once = await lineFor(t, long(0), ['é'.repeat(321), 'b'.repeat(640)]);
   assert.deepEqual([once.line, once.asks.length], ['b'.repeat(640), 2]);
