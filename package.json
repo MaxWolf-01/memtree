@@ -1,0 +1,38 @@
+{
+  "name": "memtree",
+  "version": "0.0.0",
+  "description": "A chat's memory that never ends: the log, a tree of one-line summaries, and the view a turn starts on.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "LICENSE-pi-optchat",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "check": "tsc && biome lint --error-on-warnings",
+    "test": "node --test --test-timeout=30000 --test-reporter=./tools/reporter.ts --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=.test.log \"test/*.test.ts\"",
+    "coverage": "node --test --test-timeout=10000 --experimental-test-coverage --test-coverage-include=\"src/**\" \"test/*.test.ts\"",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaxWolf-01/memtree.git"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
