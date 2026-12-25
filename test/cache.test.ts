@@ -45,6 +45,24 @@ test("a summary's end is not marked, and the view gets that mark", () => {
   assert.deepEqual(marks(payload), ['system', ...[41, 21, 1].map(back => `0.${blocks.length - back}`)]);
   assert.deepEqual(payload.system, [text('You are Ada.', { cache_control: SHORT })]);
 });
+test('a view that arrives as one text is split and marked as the view a turn gets, and the request says the same', () => {
+  const blocks = view(200), task = '\n\nYour task: read this\n<chat>\nx\n</chat>\nand answer';
+  blocks[1].text = blocks[1].text!.replace('m\n', 'what is </chat>?\n');
+  const whole = blocks.map(block => block.text).join('');
+  const sent = (content: Block[] | string): Payload => ({ system: 'You are Ada.', messages: [{ role: 'assistant', content: [text(`${whole} is what I read`)] }, { role: 'user', content }] });
+  const expected = sent([text('guide'), ...blocks, text(task)]); cachePayload(expected);
+  assert.deepEqual(marks(expected).filter(mark => mark.startsWith('0.')), [], 'a view the model copied is none');
+  for (const content of [[text(whole), text(task)], [text(whole + task, { cache_control: SHORT })]]) {
+    const payload = sent([text('guide'), ...content]);
+    assert.equal(cachePayload(payload), payload); assert.deepEqual(payload, expected);
+  }
+  const plain = sent(whole + task), split = sent([...blocks, text(task)]);
+  assert.deepEqual(cachePayload(plain), cachePayload(split));
+  const alone = sent([text(`${whole}\n`, { cache_control: HOUR })]); cachePayload(alone);
+  const { content } = alone.messages[1] as { content: Block[] };
+  assert.equal(content.length, blocks.length, 'white space is no block of its own, which Anthropic refuses');
+  assert.deepEqual(content.at(-1), text('0+1|user: m\n</chat>\n', { cache_control: HOUR }));
+});
 test('the end mark sits on a block that can carry one, of a message that says something', () => {
   const payload: Payload = { messages: [
     { role: 'user', content: view(2) }, { role: 'assistant', content: [text('hm'), { type: 'thinking' }, { type: 'redacted_thinking' }] }, { role: 'system', content: [] },
@@ -52,6 +70,14 @@ test('the end mark sits on a block that can carry one, of a message that says so
   cachePayload(payload); assert.deepEqual(marks(payload), ['1.0']);
   const plain: Payload = { messages: [{ role: 'user', content: view(8) }, { role: 'user', content: 'now' }] };
   cachePayload(plain); assert.deepEqual(marks(plain), ['0.1', '1.0']);
+});
+test('messages at the end that change every time stay unmarked, and the end is marked before them', () => {
+  const request = (): Payload => ({ messages: [{ role: 'user', content: view(8) }, { role: 'user', content: 'now' }, { role: 'user', content: [text('status: 12:01', { cache_control: HOUR })] }, { role: 'system', content: [] }] });
+  const payload = request();
+  cachePayload(payload, { changing: 1 }); assert.deepEqual(marks(payload), ['0.1', '1.0']);
+  assert.deepEqual(payload.messages[1].content, [text('now', { cache_control: HOUR })]);
+  const all = request();
+  cachePayload(all, { changing: 3 }); assert.deepEqual(marks(all), ['0.1'], 'nothing is left to mark but the view');
 });
 test('a request with no view, or no request, is left as it is', () => {
   for (const payload of [undefined, 'x', { messages: 'x' }, { system: 'You are Ada.', messages: [{ role: 'user', content: [text('hi', { cache_control: HOUR })] }, { role: 'user', content: 'x' }] }, { messages: [{ role: 'user', content: view(8) }, null] }]) {

@@ -13,7 +13,7 @@ export interface Saved { entries: unknown[]; tree: unknown[]; view?: string; bat
  * Every write is done when it returns, and throws if it was not made. */
 export interface Store {
   load(): Saved;
-  /** Refuses, writing nothing, if someone else appended since this store loaded. */
+  /** Throws an `OtherWriterError`, writing nothing, if someone else appended since this store loaded. */
   append(entry: Entry): void;
   appendNode(node: Part & Node): void;
   /** `view` is the list of lines, which pi-optchat reads too; `batch` is what only this library reads. */

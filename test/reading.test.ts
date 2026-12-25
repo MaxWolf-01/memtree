@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { CAP, cap, PAGE } from '../src/index.ts';
+import { CAP, cap, MemoryError, PAGE, pageOf } from '../src/index.ts';
 import { hostOf, long, open, scratch, settled } from './support.ts';
 
 const EMOJI = '\u{1f680}';
@@ -49,9 +49,21 @@ test('the pages of a message join up to it, and never cut a character in two', a
 test('a page of a message that fits in one zoom says so, and a wrong page is refused', async t => {
   const memory = await holding(t, ['hello world', '']);
   assert.equal(memory.zoom(0, 1, 6), '0+1|user: world\n[showing characters 6-11 of 11]\n[note: this message is only 11 characters and fits in one zoom; offset/limit are for messages over 25,000]');
+  assert.match(memory.zoom(0, 1, undefined, 5), /^0\+1\|user: hello\n\[showing characters 0-5 of 11; next page: offset 5\]\n\[note: /);
+  assert.equal(memory.zoom(0, 1, undefined, 20), '0+1|user: hello world');
   assert.throws(() => memory.zoom(0, 1, 11), /Message 0 has 11 characters; offset must be 0 to 10/);
   assert.throws(() => memory.zoom(0, 1, 0, 0), /limit must be a positive integer/);
   assert.match(memory.zoom(1, 1, 0), /^1\+1\|user: \n\[showing characters 0-0 of 0\]/);
+});
+
+test("a host's own text is given whole where it fits, else a page at a time, and a refusal names it", () => {
+  const log = `task${'.'.repeat(PAGE - 6)}${EMOJI}the end`;
+  assert.equal(pageOf('a short log', "Bo's log"), 'a short log');
+  const first = pageOf(log, "Bo's log");
+  assert.equal(first, `task${'.'.repeat(PAGE - 6)}${EMOJI}\n[showing characters 0-25000 of 25007; next page: offset 25000]`);
+  assert.equal(pageOf(log, "Bo's log", 25_000), 'the end\n[showing characters 25000-25007 of 25007]');
+  assert.throws(() => pageOf(log, "Bo's log", 25_007), error => error instanceof MemoryError && error.message === "Bo's log has 25007 characters; offset must be 0 to 25006.");
+  assert.throws(() => pageOf(log, "Bo's log", 0, 0), MemoryError);
 });
 
 test('date gives when a message was logged', async t => {
