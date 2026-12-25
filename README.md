@@ -12,7 +12,7 @@ memtree is that core as a library with no dependencies: the host brings the mode
 ## Install
 
 ```sh
-pnpm add https://github.com/MaxWolf-01/memtree/releases/download/v0.1.0/memtree-0.1.0.tgz
+pnpm add https://github.com/MaxWolf-01/memtree/releases/download/v0.2.0/memtree-0.2.0.tgz
 ```
 
 Node 22.19 or newer, on Linux or macOS.
@@ -31,7 +31,7 @@ const memory = new Memory({
   store: files('memory'),
   kinds: { user: "the user's words", talk: "Ada's replies", tool: 'tool calls', echo: 'tool results' },
   prompt: () => ({ system: SYSTEM, rules: 'Keep every ticket number.' }),
-  // The request is a system prompt and messages. Send it with the turns' tools, so that it reads what the turns cached.
+  // The request is a system prompt and messages, for the line `ask.part`. Send it with the turns' tools, so that it reads what the turns cached.
   model: async (ask, signal, started) => {
     const answer = await callMyModel(ask, { tools, signal, onFirstToken: started, onPayload: payload => cachePayload(payload, { end: false }) });
     return { text: answer.text, stop: answer.refused ? 'refused' : answer.outOfTokens || answer.calledTool ? 'unfinished' : undefined };
@@ -61,7 +61,10 @@ The types in [`src/memory.ts`](src/memory.ts) say what else a host can hand in: 
 - `readMemory` opens a memory another process holds, for reading alone.
 - Any field a host puts on a message is stored and handed back as it was.
 - [`files`](src/files.ts) names every file of a memory's directory, and takes the two functions that write them from a host that guards its writes.
-- `cachePayload` puts Anthropic's cache marks on a request that holds a view, and keeps the lifetime found on the request.
+- `cachePayload` puts Anthropic's cache marks on a request that holds a view, in blocks or as one text, and keeps the lifetime found on the request.
+  `changing` counts the messages at the end that differ every time, such as a status line, and keeps the mark ahead of them.
+- What memory refuses is a `MemoryError`; a message refused because another process wrote the log is an `OtherWriterError`, which is one too.
+- `pageOf` pages a text of the host's own as `zoom` pages a message.
 
 ## Upstream
 
