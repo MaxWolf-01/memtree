@@ -47,14 +47,15 @@ test("a summary's end is not marked, and the view gets that mark", () => {
 });
 test('a view that arrives as one text is split and marked as the view a turn gets, and the request says the same', () => {
   const blocks = view(200), whole = blocks.map(block => block.text).join(''), task = '\n\nYour task:\nfind three sources';
-  const sent = (content: Block[] | string): Payload => ({ system: 'You are Ada.', messages: [{ role: 'user', content }] });
+  const sent = (content: Block[] | string): Payload => ({ system: 'You are Ada.', messages: [{ role: 'assistant', content: [text(`${whole} is what I read`)] }, { role: 'user', content }] });
   const expected = sent([...blocks, text(task)]); cachePayload(expected);
+  assert.deepEqual(marks(expected).filter(mark => mark.startsWith('0.')), [], 'a view the model copied is none');
   for (const content of [[text(whole), text(task)], [text(whole + task, { cache_control: SHORT })], whole + task]) {
     const payload = sent(content);
     assert.equal(cachePayload(payload), payload); assert.deepEqual(payload, expected);
   }
   const alone = sent([text(`${whole}\n`, { cache_control: HOUR })]); cachePayload(alone);
-  const { content } = alone.messages[0] as { content: Block[] };
+  const { content } = alone.messages[1] as { content: Block[] };
   assert.equal(content.length, blocks.length, 'white space is no block of its own, which Anthropic refuses');
   assert.deepEqual(content.at(-1), text('0+1|user: m\n</chat>\n', { cache_control: HOUR }));
 });
