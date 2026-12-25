@@ -111,9 +111,9 @@ export const cut = (s: string, limit: number) => Buffer.from(s).subarray(0, limi
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 export const label = (part: Part) => `${start(part)}+${2 ** part.l}`;
 const show = (part: Part, text: string) => `${label(part)}|${flat(text)}`;
-export const VIEW_OPEN = '<chat>\n';
+export const VIEW_OPEN = '<chat>\n', VIEW_CLOSE = '\n</chat>';
 const VIEW_FRAME_BYTES = bytes(`${VIEW_OPEN}</chat>`);
-const frame = (lines: string[]) => `${VIEW_OPEN}${lines.join('\n')}\n</chat>`;
+const frame = (lines: string[]) => `${VIEW_OPEN}${lines.join('\n')}${VIEW_CLOSE}`;
 const HIGH = /[\ud800-\udbff]/, LOW = /[\udc00-\udfff]/;
 const notice = (omitted: number) => `\n[${omitted} characters omitted; head and tail retained]\n`;
 /** A text over `limit` characters keeps its head and tail. */

@@ -1,4 +1,4 @@
-import { VIEW_OPEN } from './memory.ts';
+import { VIEW_CLOSE, VIEW_OPEN } from './memory.ts';
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -29,10 +29,23 @@ function markOf(payload: Record<string, unknown>, messages: Record<string, unkno
 }
 const text = (block: unknown) => record(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : undefined;
 
-/** The blocks of the view in a message: the one that opens it, and on to the first that does not end its last line. */
-function viewBlocks(content: unknown[]) {
+/** The blocks of the view in a message: the one that opens it, and on to the first that does not end its last line.
+ * A view that is one text, alone or with words after it, is first split in place into the blocks of `splitView`. */
+function viewBlocks(message: Record<string, unknown>) {
+  const content: unknown = typeof message.content === 'string' ? [{ type: 'text', text: message.content }] : message.content;
+  if (message.role !== 'user' || !Array.isArray(content)) return [];
   const first = content.findIndex(block => text(block)?.startsWith(VIEW_OPEN));
   if (first < 0) return [];
+  // No line of a view holds a line break, so the first close is the view's own.
+  const whole = text(content[first])!, close = whole.indexOf(VIEW_CLOSE);
+  if (close >= 0) {
+    const end = close + VIEW_CLOSE.length, rest = whole.slice(end), pieces = splitView(whole.slice(0, end)), lines = pieces.length;
+    // Anthropic refuses a text block of white space alone.
+    if (rest.trim()) pieces.push(rest); else pieces[lines - 1] += rest;
+    const blocks = pieces.map((text): Record<string, unknown> => ({ type: 'text', text }));
+    message.content = content.toSpliced(first, 1, ...blocks);
+    return blocks.slice(0, lines);
+  }
   const last = content.findIndex((block, j) => j >= first && !text(block)?.endsWith('\n'));
   return content.slice(first, last + 1).filter(record);
 }
@@ -49,9 +62,9 @@ export interface CacheOptions {
 export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOptions = {}): unknown {
   if (!record(payload) || !Array.isArray(payload.messages) || !payload.messages.every(record)) return payload;
   const messages = payload.messages;
-  const view = messages.map(m => m.role === 'user' && Array.isArray(m.content) ? viewBlocks(m.content) : []).find(blocks => blocks.length);
-  if (!view) return payload;
   const mark = markOf(payload, messages);
+  const view = messages.values().map(viewBlocks).find(blocks => blocks.length);
+  if (!view) return payload;
   if (typeof payload.system === 'string' && payload.system) payload.system = [{ type: 'text', text: payload.system }];
   for (const section of [payload.system, payload.tools, messages, ...messages.map(m => m.content)])
     if (Array.isArray(section)) for (const item of section) if (record(item)) delete item.cache_control;
