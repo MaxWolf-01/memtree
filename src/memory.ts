@@ -1,5 +1,6 @@
 import { splitView } from './cache.ts';
 import { lineWriter } from './compactor.ts';
+import { MemoryError } from './errors.ts';
 import { keepImage, namedImages, ref, type Image } from './images.ts';
 import type { Saved, Store } from './store.ts';
 
@@ -246,7 +247,7 @@ export class Memory<K extends string = string> {
   /** Logs a message, on disk when it returns, and gives its id. */
   append(message: Message<K>): number {
     this.writable();
-    if (!Object.hasOwn(this.host.kinds, message.kind)) throw new Error(`No kind of message is called ${message.kind}.`);
+    if (!Object.hasOwn(this.host.kinds, message.kind)) throw new MemoryError(`No kind of message is called ${message.kind}.`);
     const entry = this.measured({ ...message, i: this.log.length, date: message.date ?? new Date().toISOString() } as Logged<K>);
     this.host.store.append(entry);
     this.log.push(entry); this.push(entry.i);
@@ -258,7 +259,7 @@ export class Memory<K extends string = string> {
   async keep(image: Image): Promise<string> {
     this.writable();
     const { store: { images }, shrink } = this.host;
-    if (!images) throw new Error('This store keeps no images.');
+    if (!images) throw new MemoryError('This store keeps no images.');
     return ref(await keepImage(images, image, async image => {
       const small = await shrink?.(image);
       this.writable();
@@ -285,15 +286,15 @@ export class Memory<K extends string = string> {
    * A message longer than `limit`, or any with an `offset`, comes as the page of up to `limit` characters from there. */
   zoom(id: number, n = 1, offset?: number, limit?: number): string {
     if (!count(id) || !count(n) || !Number.isInteger(Math.log2(n)) || id % n || id + n > this.log.length)
-      throw new Error(`No line ${id}+${n}: n is a power of 2, id a multiple of n. The tree's roots: ${this.roots() || 'none, the chat is empty'}.`);
+      throw new MemoryError(`No line ${id}+${n}: n is a power of 2, id a multiple of n. The tree's roots: ${this.roots() || 'none, the chat is empty'}.`);
     if (n === 1) return this.page(id, offset, limit);
-    if (offset !== undefined || limit !== undefined) throw new Error('offset and limit page one message: use them with n = 1.');
+    if (offset !== undefined || limit !== undefined) throw new MemoryError('offset and limit page one message: use them with n = 1.');
     const l = Math.log2(n) - 1, i = 2 * id / n;
     return [i, i + 1].map(i => this.show({ l, i })).join('\n');
   }
   /** The date and time of a message. */
   date(id: number): string {
-    if (!Object.hasOwn(this.log, id)) throw new Error(`No message ${id}.`);
+    if (!Object.hasOwn(this.log, id)) throw new MemoryError(`No message ${id}.`);
     return new Date(this.log[id].date).toString();
   }
   /** A page of the messages that contain `text`, ignoring case, newest first, older than message `before`.
@@ -332,8 +333,8 @@ export class Memory<K extends string = string> {
   }
 
   private writable() {
-    if (!this.writes) throw new Error('This memory was opened for reading.');
-    if (this.closed.signal.aborted) throw new Error('Memory is closed.');
+    if (!this.writes) throw new MemoryError('This memory was opened for reading.');
+    if (this.closed.signal.aborted) throw new MemoryError('Memory is closed.');
   }
 
   // ---- loading and saving ----
@@ -341,12 +342,12 @@ export class Memory<K extends string = string> {
   private entriesOf({ entries }: Saved) {
     const log = entries.map(value => {
       if (!object(value) || !count(value.i) || typeof value.kind !== 'string' || typeof value.text !== 'string' || typeof value.date !== 'string')
-        throw new Error('The log holds a line that is no message; refusing to change it.');
-      if (!Object.hasOwn(this.host.kinds, value.kind)) throw new Error(`Message ${value.i} is of a kind this host does not know, ${value.kind}; refusing to change the log.`);
+        throw new MemoryError('The log holds a line that is no message; refusing to change it.');
+      if (!Object.hasOwn(this.host.kinds, value.kind)) throw new MemoryError(`Message ${value.i} is of a kind this host does not know, ${value.kind}; refusing to change the log.`);
       return this.measured(value as unknown as Entry<K>);
     }).sort((a, b) => a.i - b.i);
     const gap = log.findIndex((entry, i) => entry.i !== i);
-    if (gap >= 0) throw new Error(`The log is noncontiguous at message ${gap}; refusing to change it.`);
+    if (gap >= 0) throw new MemoryError(`The log is noncontiguous at message ${gap}; refusing to change it.`);
     return log;
   }
   private measured(entry: Logged<K>) {
@@ -354,11 +355,11 @@ export class Memory<K extends string = string> {
   }
   private loadTree({ tree }: Saved) {
     for (const value of tree) {
-      if (!object(value) || !count(value.l) || !count(value.i) || typeof value.text !== 'string') throw new Error('The tree holds a line that is no summary; refusing to change it.');
+      if (!object(value) || !count(value.l) || !count(value.i) || typeof value.text !== 'string') throw new MemoryError('The tree holds a line that is no summary; refusing to change it.');
       const part = { l: value.l, i: value.i };
       // Another process logged the message and wrote its line since the log was read.
       if (!this.writes && end(part) > this.log.length) continue;
-      if (end(part) > this.log.length) throw new Error(`The tree holds line ${label(part)}, past the log's ${this.log.length} messages; refusing to change it.`);
+      if (end(part) > this.log.length) throw new MemoryError(`The tree holds line ${label(part)}, past the log's ${this.log.length} messages; refusing to change it.`);
       this.tree.set(key(part), { text: value.text, size: bytes(flat(value.text)) });
     }
     for (const id of this.tree.keys()) this.queueParent({ l: Math.floor(id / 2 ** 40), i: id % 2 ** 40 });
@@ -582,10 +583,10 @@ export class Memory<K extends string = string> {
   /** Never splits a character: a page starts on a pair's first half and ends after its second. */
   private page(id: number, offset?: number, limit = PAGE) {
     const entry = this.log[id], { text } = entry, page = Math.min(limit, PAGE), n = (count: number) => count.toLocaleString('en-US');
-    if (!count(page) || page < 1) throw new Error('limit must be a positive integer.');
+    if (!count(page) || page < 1) throw new MemoryError('limit must be a positive integer.');
     if (offset === undefined && text.length <= page) return `${id}+1|${this.leaf(entry)}`;
     if (offset !== undefined && (!count(offset) || offset >= Math.max(1, text.length)))
-      throw new Error(`Message ${id} has ${text.length} characters; offset must be 0 to ${Math.max(0, text.length - 1)}.`);
+      throw new MemoryError(`Message ${id} has ${text.length} characters; offset must be 0 to ${Math.max(0, text.length - 1)}.`);
     const from = (offset ?? 0) - (LOW.test(text[offset ?? 0] ?? '') ? 1 : 0);
     let to = Math.min(text.length, from + page);
     // A page of one half takes the whole pair, so the next offset always moves forward.

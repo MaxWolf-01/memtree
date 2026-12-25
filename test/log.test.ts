@@ -3,7 +3,7 @@ import fs, { appendFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { files, type Memory } from '../src/index.ts';
+import { files, lock, MemoryError, OtherWriterError, type Memory } from '../src/index.ts';
 import { hostOf, type KINDS, linesIn, long, open, scratch } from './support.ts';
 
 const texts = (memory: Memory<never> | { entries: readonly { text: string }[] }) => memory.entries.map(entry => entry.text);
@@ -120,6 +120,21 @@ test("every write can go through the host's own", async t => {
   assert.deepEqual(written.filter(file => file.startsWith('main')), ['main/<day>.jsonl at 0', `main/<day>.jsonl at ${size}`], 'each at the size it expects');
   assert.deepEqual(new Set(written.map(file => file.replace(/[0-9a-f]{16}|^main.*/g, ''))), new Set(['', 'view.json', 'batch.json', 'tree/<day>.jsonl at undefined', 'images/.png']));
   assert.deepEqual(readdirSync(directory), [], 'nothing past the host');
+});
+
+test('what memory refuses is told from what failed, and another writer from every other refusal, by class', async t => {
+  const directory = scratch(t), memory = open(t, hostOf(directory)), second = open(t, hostOf(directory));
+  memory.append({ kind: 'user', text: 'x' });
+  const refusals: (() => unknown)[] = [
+    () => memory.append({ kind: 'wake' as 'user', text: 'x' }), () => memory.zoom(7), () => memory.zoom(0, 1, 9), () => memory.date(7),
+    () => open(t, { ...hostOf(directory), kinds: { talk: 'replies' } as unknown as typeof KINDS }),
+  ];
+  for (const refused of refusals) assert.throws(refused, error => error instanceof MemoryError && !(error instanceof OtherWriterError), String(refused));
+  assert.throws(() => second.append({ kind: 'user', text: 'y' }), error => error instanceof OtherWriterError && error instanceof MemoryError);
+  const release = await lock(directory, 'Ada');
+  await assert.rejects(lock(directory, 'Bo'), MemoryError); await release();
+  const broken = scratch(t); writeFileSync(join(broken, 'main'), 'a file where memory keeps a directory');
+  assert.throws(() => open(t, hostOf(broken)), error => !(error instanceof MemoryError));
 });
 
 test('a closed memory takes no message', async t => {
