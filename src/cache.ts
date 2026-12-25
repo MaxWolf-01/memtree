@@ -54,12 +54,14 @@ export interface CacheOptions {
   /** `false` leaves the end of the request unmarked, for a summary: its task is never sent again, so marking it would only pay the
    * write. */
   end?: boolean;
+  /** How many messages at the end are not sent again as they are, such as a status line: the end is marked before them. */
+  changing?: number;
 }
 /** Marks an Anthropic request that holds a view for the cache, in place: the end of the system prompt, which turns and summaries
  * share with the tools before it; the view (see MARKS); and the end of the request, so the next call pays only for what is after it.
  * These replace the marks already there and keep their lifetime.
  * A request without a view is left as it is. */
-export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOptions = {}): unknown {
+export function cachePayload(payload: unknown, { end: markEnd = true, changing = 0 }: CacheOptions = {}): unknown {
   if (!record(payload) || !Array.isArray(payload.messages) || !payload.messages.every(record)) return payload;
   const messages = payload.messages;
   const mark = markOf(payload, messages);
@@ -69,20 +71,20 @@ export function cachePayload(payload: unknown, { end: markEnd = true }: CacheOpt
   for (const section of [payload.system, payload.tools, messages, ...messages.map(m => m.content)])
     if (Array.isArray(section)) for (const item of section) if (record(item)) delete item.cache_control;
   const system: unknown = Array.isArray(payload.system) ? payload.system.at(-1) : undefined;
-  const ends = [text(system) ? system : undefined, markEnd ? endBlock(messages) : undefined].filter(record);
+  const ends = [text(system) ? system : undefined, markEnd ? endBlock(messages, changing) : undefined].filter(record);
   // The end can be the view's last block, which none of MARKS reaches.
   const marked = [...ends, ...MARKS.slice(0, LIMIT - ends.length).map(back => view[view.length - 2 - back])];
   for (const block of marked) if (block) block.cache_control = { ...mark };
   return payload;
 }
 
-/** The last block of the last non-system message that can carry a mark (thinking blocks can't).
+/** The last block that can carry a mark (thinking blocks can't) of the last non-system message before the `changing` ones.
  * The mark sits on the block, not at the top level: a top-level mark defaults to 5 minutes, and Anthropic refuses one whose lifetime
  * differs from that of a mark on the same block.
  * An agent such as pi may end the request with an empty system message carrying settings, which holds nothing to cache. */
-function endBlock(messages: Record<string, unknown>[]) {
-  // The message that holds the view is one.
-  const message = messages.findLast(m => m.role !== 'system')!;
+function endBlock(messages: Record<string, unknown>[], changing: number) {
+  const message = messages.filter(m => m.role !== 'system').at(-1 - changing);
+  if (!message) return undefined;
   if (typeof message.content === 'string') message.content = [{ type: 'text', text: message.content }];
   return (message.content as unknown[]).findLast(b => record(b) && b.type !== 'thinking' && b.type !== 'redacted_thinking');
 }
