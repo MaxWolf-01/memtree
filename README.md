@@ -78,5 +78,5 @@ The toolchain comes from the flake.
 
 ## Licence
 
-[MITNC-1.0](LICENSE), and for the code that comes from pi-optchat [its MIT licence](LICENSE-pi-optchat).
+[MITNC-1.1](LICENSE), and for the code that comes from pi-optchat [its MIT licence](LICENSE-pi-optchat).
 Neither covers the prompt text adapted from Victor Taelin's recipe: see [the notices](THIRD_PARTY_NOTICES.md).
