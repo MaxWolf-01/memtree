@@ -23,8 +23,9 @@ export interface Host<K extends string = string> {
   head?: (entry: Logged<K>) => string;
   /** How the first and last time of a line's messages read, in a few words without a line break, such as `12-25 14:25-16:35`; one
    * message gives the same time twice.
-   * Each line a turn or a tool reads then carries them behind its id, `id+n 12-25 14:25-16:35|text`; the model writing a line reads none.
-   * Two times must always read the same: a view that changes is paid for again. */
+   * The view, `fold` and `zoom` then show them behind a line's id, `id+n 12-25 14:25-16:35|text`; the view a summary reads does not.
+   * The same two times must give the same words every time, so nothing relative such as `3 days ago`: a line that changes ends the
+   * cached part of the view. */
   when?: (first: Date, last: Date) => string;
   /** The view's budget in bytes: it grows to this and merges down to half of it. */
   budget?: number;

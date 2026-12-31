@@ -1,6 +1,6 @@
 import { splitView } from './cache.ts';
 import { ref } from './images.ts';
-import { ACCEPTED, bytes, cut, NODE, Refused, type Ask, type Block, type Compression, type Host, type Reply } from './memory.ts';
+import { ACCEPTED, bytes, cut, label, NODE, Refused, type Ask, type Block, type Compression, type Host, type Reply } from './memory.ts';
 import { compaction, guide, tooLong } from './prompts.ts';
 
 const WARM_MS = 4 * 60_000; // Anthropic's short cache lives 5 minutes from its last use.
@@ -59,8 +59,8 @@ export function lineWriter({ name, kinds, prompt, model }: Pick<Host, 'name' | '
         warmed(true);
       } finally { warmed(false); }
       if (reply.stop === 'refused') throw new Refused(reply.text || 'The model refused.');
-      // The view shows each line under its id+n| head, which a line can copy.
-      const line = reply.text.trim().replace(/^\d+\+\d+\|\s*/, '');
+      // The view shows each line under its id+n| head, which a line can copy, with a time in it where the host's prompt speaks of one.
+      const line = reply.text.trim().replace(/^(\d+\+\d+)( [^|\n]*)?\|\s*/, (head, id: string, time?: string) => time && id !== label(input.part) ? head : '');
       if (reply.stop || !line) continue;
       tries.push(line);
       if (bytes(line) <= (limit < NODE ? limit : ACCEPTED)) break;
