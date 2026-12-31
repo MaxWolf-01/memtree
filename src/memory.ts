@@ -21,6 +21,11 @@ export interface Host<K extends string = string> {
   prompt: () => { system: string; rules?: string };
   /** How a message is headed where the model reads it: its kind, unless the host says more. */
   head?: (entry: Logged<K>) => string;
+  /** How the first and last time of a line's messages read, in a few words without a line break, such as `12-25 14:25-16:35`; one
+   * message gives the same time twice.
+   * Each line a turn or a tool reads then carries them behind its id, `id+n 12-25 14:25-16:35|text`; the model writing a line reads none.
+   * Two times must always read the same: a view that changes is paid for again. */
+  when?: (first: Date, last: Date) => string;
   /** The view's budget in bytes: it grows to this and merges down to half of it. */
   budget?: number;
   /** When two lines are merged: once a view is over its budget and needs the merge, or as soon as both are written. */
@@ -111,7 +116,6 @@ const flat = (s: string) => s.replace(/[\r\n]+/g, ' ');
 export const cut = (s: string, limit: number) => Buffer.from(s).subarray(0, limit).toString('utf8').replace(/\uFFFD+$/, '');
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 export const label = (part: Part) => `${start(part)}+${2 ** part.l}`;
-const show = (part: Part, text: string) => `${label(part)}|${flat(text)}`;
 export const VIEW_OPEN = '<chat>\n', VIEW_CLOSE = '\n</chat>';
 const VIEW_FRAME_BYTES = bytes(`${VIEW_OPEN}</chat>`);
 const frame = (lines: string[]) => `${VIEW_OPEN}${lines.join('\n')}${VIEW_CLOSE}`;
@@ -157,7 +161,7 @@ function mostDue(view: readonly Part[], total: number, written: (part: Part) => 
 }
 
 /** The bytes a line takes in a view beside its text. */
-const headBytes = (part: Part) => bytes(`${label(part)}|\n`);
+const headBytes = (head: string) => bytes(`${head}|\n`);
 /** A view: lines that tile the log, oldest first.
  * It grows a line per message and, once over `high` bytes or when forced, merges its most due pairs in one batch down to `low`,
  * merging what it can at each change until then. */
@@ -167,9 +171,10 @@ class Sawtooth {
   merging = false;
   readonly high: number;
   readonly low: number;
-  private readonly sizeOf: (part: Part) => number;
+  /** A line's bytes, its text taken as `unwritten` bytes where it has none yet. */
+  readonly sizeOf: (part: Part, unwritten?: number) => number;
   private readonly written: (part: Part) => boolean;
-  constructor(high: number, low: number, sizeOf: (part: Part) => number, written: (part: Part) => boolean) {
+  constructor(high: number, low: number, sizeOf: (part: Part, unwritten?: number) => number, written: (part: Part) => boolean) {
     this.high = high; this.low = low; this.sizeOf = sizeOf; this.written = written;
   }
   get size() { return this.measured; }
@@ -214,6 +219,8 @@ interface Failure { at: number; tries: number; reported: number }
 export class Memory<K extends string = string> {
   private readonly log: Entry<K>[] = [];
   private readonly tree = new Map<number, Node>();
+  /** Lines' heads with their times, which never change: the messages a line stands for are all logged. */
+  private readonly heads = new Map<number, string>();
   private readonly chat: Sawtooth;
   private readonly summaries: Sawtooth;
   /** Messages without their line, and merges whose halves are written, oldest first, so nothing scans the tree for work. */
@@ -239,10 +246,10 @@ export class Memory<K extends string = string> {
    * Keeping it to one writer is the host's to do (`lock`): the store refuses a second one's messages, not its lines. */
   constructor(host: Host<K>, writes = true) {
     this.host = host; this.writes = writes; this.warn = host.warn ?? console.error; this.write = lineWriter(host);
-    const budget = host.budget ?? VIEW, size = (p: Part) => headBytes(p) + (this.node(p)?.size ?? UNWRITTEN_BYTES), written = (p: Part) => !!this.node(p);
+    const budget = host.budget ?? VIEW, written = (p: Part) => !!this.node(p);
     // The frame counts from the start, and an empty view keeps a blank line, which the first line then takes.
-    const view = (high: number) => new Sawtooth(high - VIEW_FRAME_BYTES, high / 2 - VIEW_FRAME_BYTES, size, written);
-    this.chat = view(budget); this.summaries = view(budget / 4);
+    const view = (high: number, head: (part: Part) => string) => new Sawtooth(high - VIEW_FRAME_BYTES, high / 2 - VIEW_FRAME_BYTES, (p, unwritten = UNWRITTEN_BYTES) => headBytes(head(p)) + (this.node(p)?.size ?? unwritten), written);
+    this.chat = view(budget, p => this.timed(p)); this.summaries = view(budget / 4, label);
     const saved = host.store.load();
     for (const entry of this.entriesOf(saved)) this.log.push(entry);
     this.loadTree(saved);
@@ -326,7 +333,7 @@ export class Memory<K extends string = string> {
   /** The view merged further, to at most `budget` bytes, a line and its newline each, for a reader that is no turn.
    * Lines not written yet are left out, and where merging is not enough the oldest go. */
   fold(budget: number): string {
-    const view = new Sawtooth(budget, budget, p => this.node(p) ? headBytes(p) + this.node(p)!.size : 0, p => !!this.node(p));
+    const view = new Sawtooth(budget, budget, p => this.node(p) ? this.chat.sizeOf(p) : 0, p => !!this.node(p));
     for (const part of this.view) view.push(part);
     view.fit(this.log.length);
     const lines = view.parts.filter(p => this.node(p)).map(p => this.show(p));
@@ -427,7 +434,20 @@ export class Memory<K extends string = string> {
   // ---- the views ----
 
   private node(part: Part) { return this.tree.get(key(part)); }
-  private show(part: Part) { return show(part, this.line(part) ?? UNWRITTEN); }
+  private show(part: Part, head = this.timed(part)) { return `${head}|${flat(this.line(part) ?? UNWRITTEN)}`; }
+  /** A line's head where a turn reads it.
+   * A message can be older than the one logged before it, and a host's `date` is any text, so times that are none are passed over. */
+  private timed(part: Part) {
+    const { when } = this.host, id = key(part);
+    if (!when) return label(part);
+    let head = this.heads.get(id);
+    if (head === undefined) {
+      const times = this.log.slice(start(part), end(part)).map(({ date }) => Date.parse(date)).filter(time => !Number.isNaN(time)).sort((a, b) => a - b);
+      head = times.length ? `${label(part)} ${when(new Date(times[0]), new Date(times.at(-1)!))}` : label(part);
+      this.heads.set(id, head);
+    }
+    return head;
+  }
   private push(i: number) {
     const part = { l: 0, i };
     this.chat.push(part); this.summaries.push(part);
@@ -462,7 +482,7 @@ export class Memory<K extends string = string> {
     const sizes = (from: number) => [...this.tree].flatMap(([id, node]) => id >= from ? [node.size] : []);
     const merged = sizes(2 ** 40), sample = merged.length ? merged : sizes(0);
     const guess = sample.length ? sample.reduce((sum, size) => sum + size, 0) / sample.length : NODE;
-    const planned = new Set<number>(), trial = new Sawtooth(view.high, view.low, p => headBytes(p) + (this.node(p)?.size ?? guess), () => true);
+    const planned = new Set<number>(), trial = new Sawtooth(view.high, view.low, p => view.sizeOf(p, guess), () => true);
     for (const part of view.parts) trial.push(part);
     trial.fit(total, true);
     for (const part of view.parts)
@@ -574,7 +594,7 @@ export class Memory<K extends string = string> {
    * would also hide the lines after it, such as an echo's own tool call. */
   private context(part: Part) {
     const boundary = part.l ? end(part) : start(part), lines: string[] = [];
-    for (const p of this.summaries.parts) { if (end(p) > boundary) break; lines.push(this.show(p)); }
+    for (const p of this.summaries.parts) { if (end(p) > boundary) break; lines.push(this.show(p, label(p))); }
     return frame(lines);
   }
   /** The tool call a result answers: a run of calls is followed by their results in the same order.
@@ -599,7 +619,7 @@ export class Memory<K extends string = string> {
   private page(id: number, offset?: number, limit = PAGE) {
     const entry = this.log[id], { text } = entry, page = pageOf(text, `Message ${id}`, offset, limit), n = (count: number) => count.toLocaleString('en-US');
     const needless = text.length <= PAGE && (offset !== undefined || text.length > limit);
-    return `${id}+1|${this.head(entry)}: ${page}${needless ? `\n[note: this message is only ${n(text.length)} characters and fits in one zoom; offset/limit are for messages over ${n(PAGE)}]` : ''}`;
+    return `${this.timed({ l: 0, i: id })}|${this.head(entry)}: ${page}${needless ? `\n[note: this message is only ${n(text.length)} characters and fits in one zoom; offset/limit are for messages over ${n(PAGE)}]` : ''}`;
   }
   /** The largest lines that cover the chat, oldest first: one per power of two in the message count. */
   private roots() {
@@ -638,7 +658,7 @@ export class Memory<K extends string = string> {
 export type Reader<K extends string = string> = Omit<Memory<K>, 'append' | 'keep'>;
 /** The memory as it stands, for a command line or another process: it creates nothing, writes nothing and needs no lock, so the
  * process that holds the memory may keep writing. */
-export function readMemory<K extends string>(host: Pick<Host<K>, 'store' | 'kinds' | 'head' | 'budget' | 'merges' | 'warn'>): Reader<K> {
+export function readMemory<K extends string>(host: Pick<Host<K>, 'store' | 'kinds' | 'head' | 'when' | 'budget' | 'merges' | 'warn'>): Reader<K> {
   // Reading writes no line, so what only a line needs is never asked for.
   return new Memory<K>(host as Host<K>, false) as Reader<K>;
 }

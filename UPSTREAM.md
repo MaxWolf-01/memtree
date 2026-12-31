@@ -29,3 +29,4 @@
   Closed in the middle of one, a memory opens in pi-optchat with the merges written so far already in the view.
 - The summaries' own view and how far each batch is stand in `batch.json`, and `view.json` is a bare list, which upstream's versions before 0.13 read too.
 - A line that keeps failing waits longer each time.
+- A line can carry its messages' times, where the host says how they read (`when`); what a summary reads never does.
