@@ -219,8 +219,6 @@ interface Failure { at: number; tries: number; reported: number }
 export class Memory<K extends string = string> {
   private readonly log: Entry<K>[] = [];
   private readonly tree = new Map<number, Node>();
-  /** Lines' heads with their times, which never change: the messages a line stands for are all logged. */
-  private readonly heads = new Map<number, string>();
   private readonly chat: Sawtooth;
   private readonly summaries: Sawtooth;
   /** Messages without their line, and merges whose halves are written, oldest first, so nothing scans the tree for work. */
@@ -438,15 +436,10 @@ export class Memory<K extends string = string> {
   /** A line's head where a turn reads it.
    * A message can be older than the one logged before it, and a host's `date` is any text, so times that are none are passed over. */
   private timed(part: Part) {
-    const { when } = this.host, id = key(part);
+    const { when } = this.host;
     if (!when) return label(part);
-    let head = this.heads.get(id);
-    if (head === undefined) {
-      const times = this.log.slice(start(part), end(part)).map(({ date }) => Date.parse(date)).filter(time => !Number.isNaN(time)).sort((a, b) => a - b);
-      head = times.length ? `${label(part)} ${when(new Date(times[0]), new Date(times.at(-1)!))}` : label(part);
-      this.heads.set(id, head);
-    }
-    return head;
+    const times = this.log.slice(start(part), end(part)).map(({ date }) => Date.parse(date)).filter(time => !Number.isNaN(time)).sort((a, b) => a - b);
+    return times.length ? `${label(part)} ${when(new Date(times[0]), new Date(times.at(-1)!))}` : label(part);
   }
   private push(i: number) {
     const part = { l: 0, i };

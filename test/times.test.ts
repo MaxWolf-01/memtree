@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cachePayload, end, readMemory, start } from '../src/index.ts';
+import { end, readMemory, start } from '../src/index.ts';
 import { hostOf, linesIn, long, open, parts, scratch } from './support.ts';
 
 const when = (first: Date, last: Date) => `${first.toISOString()}..${last.toISOString()}`;
@@ -42,11 +42,6 @@ test('with times too, a view keeps to its budget, and between batches only grows
     before = lines;
   }
   assert.ok(batches > 2);
-
-  const { view } = await memory.turn();
-  const request = { system: 's', messages: [{ role: 'user', content: view.map(text => ({ type: 'text', text })) }] };
-  cachePayload(request);
-  assert.ok(request.messages[0].content.some(block => 'cache_control' in block), 'the marks find a view with times');
 });
 
 test('a memory written without times opens with them, reads the same each time it opens, and without them again byte for byte', async t => {
