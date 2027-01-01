@@ -1,5 +1,5 @@
 .PHONY: install check test coverage pack upstream release-patch release-minor release-major
-SHELL := /bin/bash
+SHELL := bash
 RUN := nix develop -c
 
 install:
