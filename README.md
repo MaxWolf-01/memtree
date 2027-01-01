@@ -58,6 +58,7 @@ await release();
 `callMyModel` stands for the host's own call to its provider.
 The types in [`src/memory.ts`](src/memory.ts) say what else a host can hand in: how a message is headed, the budget, when merges are written, how images are shrunk, how long to wait after a failure.
 
+- `when` puts on each line of the view, and of what `zoom` opens, the first and last time of the messages it covers, in the host's own words and time zone; without it a line carries no time.
 - `readMemory` opens a memory another process holds, for reading alone.
 - Any field a host puts on a message is stored and handed back as it was.
 - [`files`](src/files.ts) names every file of a memory's directory, and takes the two functions that write them from a host that guards its writes.

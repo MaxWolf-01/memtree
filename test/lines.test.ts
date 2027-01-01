@@ -72,6 +72,7 @@ test('a merge no shorter than the two lines it replaces is asked for again, down
 test('a reply that is unfinished and one with no words are no line, and a copied id+n| head is cut from one', async t => {
   const { line, asks } = await lineFor(t, long(0), [{ text: 'half a li', stop: 'unfinished' }, ' \n', '12+4|user: kept']);
   assert.equal(line, 'user: kept');
+  assert.equal((await lineFor(t, long(0), ['2+2 is 4 | noted'])).line, '2+2 is 4 | noted', 'words after a sum are the line\'s own');
   assert.ok(asks.every(ask => ask.messages.length === 1), 'asked the same again');
 });
 
